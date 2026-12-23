@@ -1,0 +1,5 @@
+@import 'tailwindcss';
+@import './printsir.css';
+@source '../views';
+
+@layer base { html { @apply scroll-smooth text-tinta; } }

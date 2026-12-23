@@ -1,0 +1,2 @@
+@props(['o'])
+<li><a href="/designer/tugas/{{ $o['orderId'] }}" class="kartu block h-full hover:border-biru"><span class="flex flex-wrap items-center justify-between gap-2"><span class="kode text-abu">{{ $o['orderCode'] }}</span><x-status :status="$o['orderStatus']" /></span><span class="judul-3 mt-3 block">{{ $o['judul'] }}</span><span class="block text-sm text-abu">{{ $o['quantity'] }} {{ $o['unit'] }} · {{ $o['brief']['ukuran'] }}</span><span class="mt-4 flex justify-between border-t border-garis pt-3 text-sm">{{ $slot }}</span></a></li>

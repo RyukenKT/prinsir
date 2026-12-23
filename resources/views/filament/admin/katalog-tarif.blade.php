@@ -1,0 +1,26 @@
+@php($kosong = ['productId' => 'baru', 'name' => '', 'satuan' => '', 'basePrice' => '', 'designFee' => null, 'isAvailable' => false, 'needsCustomQuote' => false, 'options' => ['Ukuran' => [], 'Bahan' => [], 'Finishing' => []]])
+<x-filament-panels::page>
+    <div><button type="button" class="tombol tombol-utama" onclick="document.getElementById('edit-baru').showModal()">Tambah Produk<x-ps-plus /></button></div>
+    <section class="kartu overflow-x-auto"><table class="tabel"><thead><tr><th scope="col">Nama</th><th scope="col">Satuan</th><th scope="col" class="text-right!">Harga dasar</th><th scope="col" class="text-right!">Jasa desain</th><th scope="col" class="text-right!">Kuota revisi</th><th scope="col">Aktif</th><th scope="col"><span class="sr-only">Aksi</span></th></tr></thead>
+        <tbody>@foreach ($produk as $p)<tr><td class="font-medium">{{ $p['name'] }}</td><td class="text-abu">{{ $p['satuan'] }}</td><td class="text-right tabular-nums">@rupiah($p['basePrice'])</td><td class="text-right tabular-nums">@if ($p['designFee'])@rupiah($p['designFee'])@else—@endif</td><td class="text-right tabular-nums">3</td><td>{{ $p['isAvailable'] ? 'Ya' : 'Tidak' }}</td><td class="text-right"><button type="button" class="tombol tombol-teks" onclick="document.getElementById('edit-{{ $p['productId'] }}').showModal()" aria-label="Edit {{ $p['name'] }}"><x-ps-pencil /></button></td></tr>@endforeach</tbody></table></section>
+    <p class="kecil">Kuota revisi tetap 3 untuk semua produk.</p>
+    @foreach ([...$produk, $kosong] as $p)
+        @php($baru = $p === $kosong)
+        <x-dialog id="edit-{{ $p['productId'] }}" :judul="$baru ? 'Tambah produk' : 'Edit '.$p['name']">
+            <form method="post" action="{{ route('admin.aksi.produk') }}" enctype="multipart/form-data" x-data="tarif(@js(collect($p['options'])->map(fn ($d) => collect($d)->map(fn ($h, $l) => ['label' => (string) $l, 'extraPrice' => $h])->values())))" @submit.prevent="kirim" class="space-y-4">
+                @unless ($baru)<input type="hidden" name="productId" value="{{ $p['productId'] }}">@endunless
+                <div><label class="label" for="nama-{{ $p['productId'] }}">Nama produk</label><input id="nama-{{ $p['productId'] }}" name="name" required maxlength="100" value="{{ $p['name'] }}" class="isian"><x-galat nama="name" /></div>
+                @if ($baru)<div><label class="label" for="satuan-baru">Satuan harga</label><select id="satuan-baru" name="satuan" class="isian"><option>per lembar</option><option>per m²</option></select></div>@endif
+                <div class="grid gap-4 sm:grid-cols-2"><div><label class="label" for="dasar-{{ $p['productId'] }}">Harga dasar {{ $p['satuan'] }} (Rp)</label><input id="dasar-{{ $p['productId'] }}" name="basePrice" type="number" min="0" required value="{{ $p['basePrice'] }}" class="isian"></div><div><label class="label" for="jasa-{{ $p['productId'] }}">Biaya jasa desain (Rp)</label><input id="jasa-{{ $p['productId'] }}" name="designFee" type="number" min="0" value="{{ $p['designFee'] }}" placeholder="Kosong bila tidak ada" class="isian"></div></div>
+                <div><label class="label" for="ket-{{ $p['productId'] }}">Keterangan (opsional)</label><textarea id="ket-{{ $p['productId'] }}" name="description" maxlength="500" class="isian">{{ $p['description'] ?? '' }}</textarea></div>
+                <div><label class="label" for="foto-{{ $p['productId'] }}">Foto produk (JPG/PNG, opsional)</label><input id="foto-{{ $p['productId'] }}" name="image" type="file" accept=".png,.jpg,.jpeg" class="isian"><x-galat nama="image" /></div>
+                <label class="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" name="isAvailable" value="1" @checked($p['isAvailable']) class="size-5 accent-biru">Tampilkan di katalog</label>
+                <label class="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" name="needsCustomQuote" value="1" @checked($p['needsCustomQuote']) class="size-5 accent-biru">Perlu penawaran khusus</label>
+                <template x-for="(daftar, grup) in opsi" :key="grup"><fieldset><legend class="label flex w-full justify-between"><span x-text="grup"></span><span class="kecil">Tambahan harga (Rp)</span></legend>
+                    <template x-for="(o, i) in daftar" :key="i"><div class="mb-2 flex gap-2"><input class="isian" required maxlength="150" :name="`options[${grup}][${i}][label]`" x-model="o.label" :aria-label="`Opsi ${grup} ${i + 1}`"><input class="isian w-32!" type="number" min="0" required :name="`options[${grup}][${i}][extraPrice]`" x-model="o.extraPrice" :aria-label="`Tambahan harga ${o.label}`"><button type="button" class="tombol tombol-teks" @click="daftar.splice(i, 1)" :aria-label="`Hapus opsi ${o.label}`"><x-ps-x /></button></div></template>
+                    <button type="button" class="tombol tombol-teks" @click="daftar.push({ label: '', extraPrice: 0 })">Tambah Opsi<x-ps-plus /></button></fieldset></template>
+                <x-hasil-aksi /><div class="flex justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Simpan</button></div>
+            </form>
+        </x-dialog>
+    @endforeach
+</x-filament-panels::page>

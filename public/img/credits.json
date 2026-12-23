@@ -1,0 +1,126 @@
+{
+ "note": "Credits for the photographs in this folder: photos.mjs credits prints the footer block for the ones the pages use.",
+ "photos": [
+  {
+   "file": "photo-f66521750-960.jpg",
+   "files": [
+    "photo-f66521750-500.jpg",
+    "photo-f66521750-960.jpg"
+   ],
+   "id": "f66521750",
+   "alt": "Dot stickers - Large - 1 sheet",
+   "by": "nclm",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Dot_stickers_-_Large_-_1_sheet.jpg",
+   "source": "Wikimedia Commons",
+   "usedAs": "hero-card-sticker.jpg"
+  },
+  {
+   "file": "photo-f49628681.jpg",
+   "files": [
+    "photo-f49628681-500.jpg",
+    "photo-f49628681-960.jpg",
+    "photo-f49628681.jpg"
+   ],
+   "id": "f49628681",
+   "alt": "Offset printing at Watermark Press, San Francisco, California",
+   "by": "David Peters",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Offset_printing_at_Watermark_Press,_San_Francisco,_California.jpg",
+   "source": "Wikimedia Commons",
+   "usedAs": "hero-card-print.jpg"
+  },
+  {
+   "file": "photo-f76365268-960.jpg",
+   "files": [
+    "photo-f76365268-500.jpg",
+    "photo-f76365268-960.jpg"
+   ],
+   "id": "f76365268",
+   "alt": "HP Latex 3800 Jumbo Printer",
+   "by": "Smokeonthewater",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:HP_Latex_3800_Jumbo_Printer.jpg",
+   "source": "Wikimedia Commons",
+   "usedAs": "hero-card-banner.jpg"
+  },
+  {
+   "id": "f3606349",
+   "alt": "On demand book printer 17",
+   "by": "Dvortygirl",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:On_demand_book_printer_17.jpg",
+   "source": "Wikimedia Commons",
+   "file": "photo-f3606349-960.jpg",
+   "files": [
+    "photo-f3606349-500.jpg",
+    "photo-f3606349-960.jpg"
+   ],
+   "usedAs": "card-print-f4.jpg"
+  },
+  {
+   "id": "f76387394",
+   "alt": "Laser production printing system",
+   "by": "Smokeonthewater",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Laser_production_printing_system.jpg",
+   "source": "Wikimedia Commons",
+   "file": "photo-f76387394-960.jpg",
+   "files": [
+    "photo-f76387394-500.jpg",
+    "photo-f76387394-960.jpg"
+   ],
+   "usedAs": "card-print-a3.jpg"
+  },
+  {
+   "id": "f66521752",
+   "alt": "Dot stickers - Small - 1 sheet",
+   "by": "nclm",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Dot_stickers_-_Small_-_1_sheet.jpg",
+   "source": "Wikimedia Commons",
+   "file": "photo-f66521752-960.jpg",
+   "files": [
+    "photo-f66521752-500.jpg",
+    "photo-f66521752-960.jpg"
+   ],
+   "usedAs": "card-stiker-a4.jpg"
+  },
+  {
+   "id": "f65664938",
+   "alt": "Large Format Printer for Public & Staff Use (37866519055)",
+   "by": "Texas State Library and Archives Commission from Austin, TX, United States",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Large_Format_Printer_for_Public_%26_Staff_Use_(37866519055).jpg",
+   "source": "Wikimedia Commons",
+   "file": "photo-f65664938-960.jpg",
+   "files": [
+    "photo-f65664938-500.jpg",
+    "photo-f65664938-960.jpg"
+   ],
+   "usedAs": "card-banner-2x1.jpg"
+  },
+  {
+   "id": "f105610298",
+   "alt": "Large Format Printing of Black Numbers on a Brushed Aluminum Sheet",
+   "by": "Signage.Professional",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Large_Format_Printing_of_Black_Numbers_on_a_Brushed_Aluminum_Sheet.jpg",
+   "source": "Wikimedia Commons",
+   "file": "photo-f105610298-960.jpg",
+   "files": [
+    "photo-f105610298-500.jpg",
+    "photo-f105610298-960.jpg"
+   ],
+   "usedAs": "card-banner-3x1.jpg"
+  }
+ ]
+}

@@ -1,0 +1,431 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\OrderStatus as S;
+use App\Models\ChatThread;
+use App\Models\Notification;
+use App\Models\Order;
+use App\Models\Payment;
+use App\Models\Product;
+use App\Models\User;
+use App\Services\Pesanan;
+use App\Support\Bacaan;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+/** Aturan bisnis lewat HTTP, dinamai menurut U01–U21 di dokumen uji. */
+class AturanTest extends TestCase
+{
+    private function aksi(string $peran, string $url, array $data = [])
+    {
+        return $this->masuk($peran)->postJson($url, $data);
+    }
+
+    private function statusPesanan(string $id): S
+    {
+        return Order::find($id)->orderStatus;
+    }
+
+    private function pesan(array $ubah = [], string $oleh = 'dewi'): string
+    {
+        return basename($this->aksi($oleh, '/pesanan', $this->masukan($ubah))->assertOk()->json('redirect'));
+    }
+
+    private function unggahVersi(string $id, string $oleh = 'fajar')
+    {
+        return $this->aksi($oleh, "/designer/aksi/tugas/$id/versi", ['preview' => DatabaseSeeder::berkas('card-stiker-a4.jpg'), 'master' => DatabaseSeeder::berkas('master.pdf'), 'notes' => 'ok']);
+    }
+
+    public function test_u01_u02_daftar_selalu_customer(): void
+    {
+        $d = ['name' => 'Tono', 'email' => 'Tono@Contoh.test', 'phone' => '812 3456 7890', 'password' => 'rahasia-uji', 'role' => 'admin', 'isActive' => 0];
+        $this->postJson('/daftar', ['password' => 'tujuh77'] + $d)->assertJsonValidationErrors('password');
+        $this->postJson('/daftar', $d)->assertOk()->assertJsonPath('redirect', route('katalog'));
+        $u = User::firstWhere('email', 'tono@contoh.test');
+        $this->assertSame(['customer', true, '+6281234567890'], [$u->role, $u->isActive, $u->phone]);
+        $this->assertNotSame('rahasia-uji', $u->password);
+        $this->assertAuthenticatedAs($u);
+        $this->get('/admin')->assertForbidden();
+        $this->app['auth']->logout();
+        $this->postJson('/daftar', $d)->assertJsonValidationErrors('email');
+    }
+
+    public function test_u14_percobaan_dibatasi_dan_akun_nonaktif_ditolak(): void
+    {
+        foreach (range(1, 5) as $i) {
+            $this->post('/masuk', ['email' => 'budi@contoh.test', 'password' => 'salah']);
+        }
+        $this->post('/masuk', ['email' => 'budi@contoh.test', 'password' => DatabaseSeeder::PASSWORD]);
+        $this->assertGuest();
+        $this->akun('sari')->update(['isActive' => false]);
+        $this->post('/masuk', ['email' => 'sari@contoh.test', 'password' => DatabaseSeeder::PASSWORD]);
+        $this->assertGuest();
+        $this->masuk('sari')->get('/katalog')->assertForbidden();
+    }
+
+    public function test_harga_dihitung_server(): void
+    {
+        $id = $this->pesan(['totalPrice' => 1, 'orderStatus' => 'completed', 'customerId' => 'u-rina', 'specs' => ['panjang' => 2, 'lebar' => 1.5, 'Bahan' => 'Flexi 340 gsm', 'Finishing' => 'Tanpa'], 'quantity' => 2]);
+        $o = Order::find($id);
+        $this->assertSame([180000, S::New, 'u-dewi'], [$o->totalPrice, $o->orderStatus, $o->customerId]);
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/review", ['decision' => 'passed'])->assertOk();
+        $q = Order::find($id)->quotes->last();
+        $this->assertSame([150000, 30000, 0, 180000], [$q->printCost, $q->optionCost, $q->designCost, $q->total]);
+    }
+
+    public function test_masukan_pesanan_divalidasi(): void
+    {
+        $specs = $this->masukan()['specs'];
+        foreach ([
+            ['specs' => ['Bahan' => 'Emas'] + $specs], ['specs' => ['panjang' => 0.4] + $specs], ['specs' => ['lebar' => 51] + $specs], ['specs' => ['panjang' => 1.25] + $specs],
+            ['quantity' => 0], ['quantity' => 10001], ['designService' => 'assisted', 'brief' => ['description' => '']], ['file' => null], ['notes' => str_repeat('a', 501)],
+        ] as $ubah) {
+            $this->aksi('dewi', '/pesanan', $this->masukan($ubah))->assertStatus(422);
+        }
+        // Print tidak punya jasa desain (U01 varian layanan).
+        $print = ['productId' => 'print', 'specs' => ['Ukuran' => 'A4', 'Kertas' => 'HVS 70 gsm', 'Warna' => 'Berwarna', 'Sisi cetak' => '1 sisi']];
+        $this->aksi('dewi', '/pesanan', $this->masukan($print + ['designService' => 'assisted', 'brief' => ['description' => 'a', 'ukuran' => 'A4']]))->assertJsonValidationErrors('designService');
+        Product::find('banner')->update(['isAvailable' => false]);
+        $this->aksi('dewi', '/pesanan', $this->masukan())->assertNotFound();
+        $this->assertSame(0, Order::where('customerId', 'u-dewi')->count());
+    }
+
+    public function test_u07_u17_file_diperiksa_isinya(): void
+    {
+        $palsu = UploadedFile::fake()->createWithContent('desain.pdf', '<?php echo 1;');
+        $this->aksi('dewi', '/pesanan', $this->masukan(['file' => $palsu]))->assertJsonValidationErrors('file');
+        $this->aksi('dewi', '/pesanan', $this->masukan(['file' => UploadedFile::fake()->create('desain.pdf', 50 * 1024 + 1)]))->assertJsonValidationErrors('file');
+        foreach (['a.ai', 'a.psd', 'a.cdr', 'a.jpg', 'a.png'] as $nama) {
+            $this->pesan(['file' => DatabaseSeeder::berkas($nama)]);
+        }
+        $id = $this->lunas(true)->orderId;
+        $this->aksi('fajar', "/designer/aksi/tugas/$id/versi", ['preview' => DatabaseSeeder::berkas('p.png'), 'master' => DatabaseSeeder::berkas('m.psd')])->assertJsonValidationErrors('master');
+        $this->aksi('fajar', "/designer/aksi/tugas/$id/versi", ['preview' => DatabaseSeeder::berkas('p.png')])->assertJsonValidationErrors('master');
+    }
+
+    public function test_batas_500_mb_per_pesanan(): void
+    {
+        $id = self::contoh(5, 5);
+        $jalan = Storage::disk('local')->path("pesanan/$id/besar.bin");
+        $f = fopen($jalan, 'w');
+        ftruncate($f, Pesanan::BATAS_PESANAN);
+        fclose($f);
+        $this->aksi('rina', "/pesanan/$id/file", ['file' => DatabaseSeeder::berkas('baru.pdf')])->assertJsonValidationErrors('file');
+        unlink($jalan);
+        $this->assertSame(S::NeedsReupload, $this->statusPesanan($id));
+    }
+
+    public function test_alur_mandiri_unggah_ulang_sampai_selesai(): void
+    {
+        $id = $this->pesan();
+        $lama = Order::find($id)->files->first()->fileURL;
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/review", ['decision' => 'needs_reupload'])->assertJsonValidationErrors('notes');
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/review", ['decision' => 'needs_reupload', 'notes' => 'Buram'])->assertOk();
+        $this->aksi('dewi', "/pesanan/$id/file", ['file' => DatabaseSeeder::berkas('baru.pdf')])->assertOk();
+        $this->assertCount(2, Order::find($id)->files);
+        Storage::disk('local')->assertExists($lama);
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/review", ['decision' => 'passed'])->assertOk();
+
+        // U20: harga standar tidak bisa ditolak, juga lewat permintaan langsung.
+        $this->aksi('dewi', "/pesanan/$id/harga", ['decision' => 'rejected'])->assertForbidden();
+        $this->aksi('dewi', "/pesanan/$id/harga", ['decision' => 'accepted'])->assertOk();
+        // U08: tanpa persetujuan kebijakan tidak ada bukti.
+        $this->aksi('dewi', "/pesanan/$id/pembayaran", ['proof' => DatabaseSeeder::berkas('b.png')])->assertJsonValidationErrors('policyAccepted');
+        $bayar = fn () => $this->aksi('dewi', "/pesanan/$id/pembayaran", ['policyAccepted' => 1, 'proof' => DatabaseSeeder::berkas('b.png')]);
+        $bayar()->assertOk();
+        $bayar()->assertStatus(409);
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/pembayaran", ['decision' => 'rejected', 'notes' => 'Buram'])->assertOk();
+        $bayar()->assertOk();
+        $this->assertSame(['rejected', 'pending'], Payment::where('orderId', $id)->orderBy('paymentId')->pluck('paymentStatus')->all());
+        $this->assertSame(1, DB::table('policy_acceptances')->where('orderId', $id)->count());
+
+        // U09: nominal harus sama.
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/pembayaran", ['decision' => 'verified', 'amount' => 49999])->assertJsonValidationErrors('amount');
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/pembayaran", ['decision' => 'verified', 'amount' => 50000])->assertOk();
+        $this->assertSame(S::ReadyForProduction, $this->statusPesanan($id));
+
+        // Urutan produksi tidak bisa dilompati atau diulang.
+        $maju = fn ($s) => $this->aksi('dimas', "/admin/aksi/pesanan/$id/produksi", ['orderStatus' => $s]);
+        $maju('completed')->assertStatus(409);
+        foreach (['in_production', 'ready_for_pickup', 'completed'] as $s) {
+            $maju($s)->assertOk();
+            $maju($s)->assertStatus(409);
+        }
+        $this->assertSame(['new', 'needs_reupload', 'new', 'waiting_price_confirmation', 'waiting_payment', 'payment_verification', 'payment_rejected', 'payment_verification', 'ready_for_production', 'in_production', 'ready_for_pickup', 'completed'], Order::find($id)->history->pluck('newStatus')->all());
+        $this->assertSame(1, Notification::where(['orderId' => $id, 'userId' => 'u-dewi', 'eventType' => 'Pesanan siap diambil'])->count());
+    }
+
+    public function test_alur_dibantu_satu_revisi_sampai_selesai(): void
+    {
+        $id = $this->lunas(true)->orderId;
+        $this->unggahVersi($id)->assertOk();
+        // U10: versi yang belum diperiksa tidak terlihat dan tidak bisa disetujui Customer.
+        $this->masuk('dewi')->get("/pesanan/$id")->assertDontSee('Setujui Desain');
+        $this->aksi('dewi', "/pesanan/$id/desain", ['reviewAction' => 'approved', 'versionNumber' => 1])->assertStatus(409);
+        $periksa = fn ($v) => $this->aksi('dimas', "/admin/aksi/pesanan/$id/desain", ['decision' => 'passed', 'versionNumber' => $v]);
+        $periksa(1)->assertOk();
+        $this->aksi('dewi', "/pesanan/$id/desain", ['reviewAction' => 'revision', 'versionNumber' => 1])->assertJsonValidationErrors('comments');
+        $this->aksi('dewi', "/pesanan/$id/desain", ['reviewAction' => 'revision', 'versionNumber' => 1, 'comments' => 'Lebih besar'])->assertOk();
+
+        // DSN-05: dikembalikan Admin tidak mengurangi kuota.
+        $this->unggahVersi($id)->assertOk();
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/desain", ['decision' => 'returned', 'versionNumber' => 2, 'notes' => 'Rapikan'])->assertOk();
+        $this->assertSame(2, Order::find($id)->sisaRevisi());
+        $this->unggahVersi($id)->assertOk();
+        $periksa(2)->assertStatus(409);
+        $periksa(3)->assertOk();
+        $this->aksi('dewi', "/pesanan/$id/desain", ['reviewAction' => 'approved', 'versionNumber' => 1])->assertStatus(409);
+        $this->aksi('dewi', "/pesanan/$id/desain", ['reviewAction' => 'approved', 'versionNumber' => 3])->assertOk();
+
+        // Terkunci setelah disetujui, dan semua versi tetap ada.
+        $this->unggahVersi($id)->assertStatus(409);
+        $this->aksi('dewi', "/pesanan/$id/desain", ['reviewAction' => 'revision', 'versionNumber' => 3, 'comments' => 'x'])->assertStatus(409);
+        $this->assertCount(3, Order::find($id)->deliverables);
+        foreach (['in_production', 'ready_for_pickup', 'completed'] as $s) {
+            $this->aksi('dimas', "/admin/aksi/pesanan/$id/produksi", ['orderStatus' => $s])->assertOk();
+        }
+        $this->assertSame(S::Completed, $this->statusPesanan($id));
+        $this->masuk('fajar')->get('/designer/riwayat')->assertSee(strtoupper($id));
+    }
+
+    public function test_u10_estimasi_wajib_dan_tersimpan_riwayatnya(): void
+    {
+        $id = self::contoh(5, 8);
+        $this->unggahVersi($id)->assertStatus(409);
+        $this->aksi('fajar', "/designer/aksi/tugas/$id/estimasi", ['designEta' => ''])->assertJsonValidationErrors('designEta');
+        $this->aksi('fajar', "/designer/aksi/tugas/$id/estimasi", ['designEta' => today()->subDay()->toDateString()])->assertJsonValidationErrors('designEta');
+        foreach ([1, 2] as $n) {
+            $this->aksi('fajar', "/designer/aksi/tugas/$id/estimasi", ['designEta' => today()->addDays($n)->toDateString()])->assertOk();
+        }
+        $this->assertSame(2, DB::table('design_eta_history')->where('assignmentId', Order::find($id)->assignment->assignmentId)->count());
+        $this->unggahVersi($id)->assertOk();
+    }
+
+    public function test_u11_u21_kuota_habis_ditolak_server(): void
+    {
+        $id = self::contoh(5, 1);
+        $this->aksi('rina', "/pesanan/$id/desain", ['reviewAction' => 'revision', 'versionNumber' => 4, 'comments' => 'Sekali lagi'])->assertStatus(409);
+        $this->assertSame(S::WaitingCustomerReview, $this->statusPesanan($id));
+        $this->aksi('rina', "/pesanan/$id/desain", ['reviewAction' => 'approved', 'versionNumber' => 4])->assertOk();
+    }
+
+    public function test_u20_penawaran_khusus_ditolak_membatalkan(): void
+    {
+        $id = self::contoh(5, 3);
+        $this->aksi('rina', "/pesanan/$id/harga", ['decision' => 'rejected', 'decisionNote' => 'Terlalu mahal'])->assertOk();
+        $this->assertSame(S::Cancelled, $this->statusPesanan($id));
+        $this->assertSame(1, DB::table('cancellations')->where('orderId', $id)->count());
+        Product::find('banner')->update(['needsCustomQuote' => true]);
+        $this->aksi('dimas', '/admin/aksi/pesanan/'.self::contoh(4, 5).'/review', ['decision' => 'passed'])->assertStatus(422);
+    }
+
+    public function test_pembatalan_hanya_setelah_tenggat(): void
+    {
+        $lewat = self::contoh(3, 12);
+        $this->masuk('dimas')->get("/admin/pesanan/$lewat")->assertSee('Batalkan Pesanan');
+        $this->aksi('dimas', "/admin/aksi/pesanan/$lewat/batal", ['refund' => 0])->assertOk();
+        $this->assertSame(S::Cancelled, $this->statusPesanan($lewat));
+        $this->travelTo(Order::find(self::contoh(5, 2))->quotes->last()->paymentDueAt->subMinute());
+        $this->aksi('dimas', '/admin/aksi/pesanan/'.self::contoh(5, 2).'/batal', ['refund' => 0])->assertStatus(409);
+        $this->aksi('dimas', '/admin/aksi/pesanan/'.self::contoh(4, 4).'/batal', ['refund' => 0])->assertStatus(409);
+    }
+
+    public function test_pembatalan_setelah_bayar_dan_pengembalian_dana(): void
+    {
+        $batal = fn ($id, $dana, $alasan = 'Diminta customer') => $this->aksi('dimas', "/admin/aksi/pesanan/$id/batal", ['refund' => $dana, 'reason' => $alasan]);
+        $kembali = fn ($id, $tanggal = null) => $this->aksi('dimas', "/admin/aksi/pesanan/$id/pengembalian", ['transferredAt' => $tanggal ?? today()->toDateString(), 'referenceNo' => 'TRX-1']);
+
+        // Belum ada Designer yang mulai: 100%.
+        $utuh = self::contoh(5, 7);
+        $this->aksi('sari', "/admin/aksi/pesanan/$utuh/batal", ['refund' => 100000, 'reason' => 'x'])->assertForbidden();
+        $kembali($utuh)->assertStatus(409);
+        $batal($utuh, 100000, '')->assertJsonValidationErrors('reason');
+        $batal($utuh, 70000)->assertStatus(409);
+        $batal($utuh, 100000)->assertOk();
+        $this->assertTrue(Order::antreanAdmin('pembayaran')->whereKey($utuh)->exists());
+        $this->masuk('sari')->get("/pesanan/$utuh")->assertSee('akan ditransfer Admin')->assertSee('100.000');
+        $kembali($utuh, today()->addDay()->toDateString())->assertJsonValidationErrors('transferredAt');
+        $kembali($utuh)->assertOk();
+        $kembali($utuh)->assertStatus(409);
+        $this->assertSame([100000], DB::table('refunds')->where('orderId', $utuh)->pluck('amount')->map(fn ($n) => (int) $n)->all());
+        $this->assertFalse(Order::antreanAdmin()->whereKey($utuh)->exists());
+        $this->masuk('sari')->get("/pesanan/$utuh")->assertSee('sudah ditransfer');
+
+        // Sudah dimulai: 70%, juga setelah tugas dialihkan ke Designer yang belum mulai.
+        $mulai = $this->lunas(true);
+        $this->aksi('dimas', "/admin/aksi/pesanan/$mulai->orderId/penugasan", ['designerId' => 'u-putri'])->assertOk();
+        $batal($mulai->orderId, (int) round($mulai->totalPrice * 0.7))->assertOk();
+        $this->unggahVersi($mulai->orderId, 'putri')->assertStatus(409);
+        $this->masuk('putri')->get("/designer/tugas/$mulai->orderId")->assertOk()->assertDontSee('Diminta customer');
+
+        // Desain sendiri yang belum dicetak: 70%.
+        $mandiri = self::contoh(3, 9);
+        $batal($mandiri, 104000)->assertStatus(409);
+        $batal($mandiri, 72800)->assertOk();
+        $this->assertTrue(Order::antreanAdmin('pembayaran')->whereKey($mandiri)->exists());
+        $kembali($mandiri)->assertOk();
+
+        // Dibantu desain dan sudah Siap Produksi: batal tanpa pengembalian. Setelah dicetak tidak bisa batal.
+        $siap = self::contoh(4, 3);
+        $this->aksi('rina', "/pesanan/$siap/desain", ['reviewAction' => 'approved', 'versionNumber' => 2])->assertOk();
+        $batal($siap, 0)->assertOk();
+        $this->assertFalse(Order::antreanAdmin()->whereKey($siap)->exists());
+        $kembali($siap)->assertStatus(409);
+        $batal(self::contoh(3, 11), 0)->assertStatus(409);
+    }
+
+    public function test_admin_hanya_dibuat_lewat_perintah(): void
+    {
+        $tanya = fn ($email, $ulang) => $this->artisan('printsir:admin')->expectsQuestion('Nama lengkap', 'Pemilik')->expectsQuestion('Email', $email)
+            ->expectsQuestion('Password (minimal 8 karakter, tidak tampil saat diketik)', 'rahasia-uji')->expectsQuestion('Ulangi password', $ulang);
+        $tanya('Pemilik@contoh.test', 'beda')->assertFailed()->run();
+        $tanya('rina@contoh.test', 'rahasia-uji')->assertFailed()->run();
+        $tanya('Pemilik@contoh.test', 'rahasia-uji')->assertSuccessful()->run();
+        $this->post('/masuk', ['email' => 'pemilik@contoh.test', 'password' => 'rahasia-uji'])->assertRedirect('/admin');
+    }
+
+    public function test_preview_rusak_ditolak(): void
+    {
+        $id = $this->lunas(true)->orderId;
+        $rusak = UploadedFile::fake()->createWithContent('p.jpg', "\xFF\xD8\xFF rusak");
+        $this->aksi('fajar', "/designer/aksi/tugas/$id/versi", ['preview' => $rusak, 'master' => DatabaseSeeder::berkas('m.pdf')])->assertJsonValidationErrors('preview');
+    }
+
+    public function test_u04_u05_aksi_orang_lain_ditolak(): void
+    {
+        $id = self::contoh(5, 4);
+        $this->aksi('budi', "/pesanan/$id/harga", ['decision' => 'accepted'])->assertNotFound();
+        $this->aksi('fajar', "/admin/aksi/pesanan/$id/review", ['decision' => 'passed'])->assertForbidden();
+        $this->aksi('putri', '/designer/aksi/tugas/'.self::contoh(5, 8).'/estimasi', ['designEta' => today()->toDateString()])->assertNotFound();
+        $this->assertSame(S::WaitingPriceConfirmation, $this->statusPesanan($id));
+    }
+
+    public function test_file_privat_perlu_tanda_tangan_dan_hak(): void
+    {
+        $id = $this->lunas(true)->orderId;
+        $this->unggahVersi($id)->assertOk();
+        $v = Order::find($id)->deliverables->last()->deliverableId;
+        $buka = fn ($siapa, $jenis, $kunci) => $this->masuk($siapa)->get(Bacaan::tautan($jenis, $kunci));
+
+        $this->masuk('dewi')->get("/berkas/preview/$v")->assertForbidden();
+        $buka('dewi', 'preview', $v)->assertNotFound();
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/desain", ['decision' => 'passed', 'versionNumber' => 1])->assertOk();
+        $buka('dewi', 'preview', $v)->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+        $buka('dewi', 'master', $v)->assertNotFound();
+        $asli = $buka('fajar', 'preview', $v)->streamedContent();
+        $cap = $buka('dewi', 'preview', $v)->streamedContent();
+        $this->assertNotSame($asli, $cap);
+        $this->assertSame(IMAGETYPE_JPEG, getimagesizefromstring($cap)[2]);
+        $buka('rina', 'preview', $v)->assertNotFound();
+        $buka('fajar', 'master', $v)->assertOk()->assertDownload('master.pdf');
+        $buka('putri', 'preview', $v)->assertNotFound();
+
+        $bukti = Order::find($id)->payments->last()->paymentId;
+        $buka('dimas', 'bukti', $bukti)->assertOk();
+        $buka('fajar', 'bukti', $bukti)->assertNotFound();
+        $url = Bacaan::tautan('bukti', $bukti);
+        $this->travel(2)->hours();
+        $this->masuk('dimas')->get($url)->assertForbidden();
+    }
+
+    public function test_pengalihan_mencabut_akses_designer_lama(): void
+    {
+        $id = self::contoh(4, 3);
+        DB::table('orders')->where('orderId', $id)->update(['orderStatus' => 'designing']);
+        $v = Order::find($id)->deliverables->last()->deliverableId;
+        $this->masuk('fajar')->get("/designer/tugas/$id")->assertOk();
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/penugasan", ['designerId' => 'u-rina'])->assertJsonValidationErrors('designerId');
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/penugasan", ['designerId' => 'u-fajar'])->assertStatus(409);
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/penugasan", ['designerId' => 'u-putri'])->assertOk();
+        $this->masuk('fajar')->get("/designer/tugas/$id")->assertNotFound();
+        $this->get(Bacaan::tautan('preview', $v))->assertNotFound();
+        $this->assertCount(0, Bacaan::chatTugas($id, $this->akun('fajar')));
+        $this->unggahVersi($id)->assertNotFound();
+        $this->masuk('putri')->get("/designer/tugas/$id")->assertOk()->assertSee('Hijaunya tolong yang terang');
+        $this->unggahVersi($id, 'putri')->assertStatus(409);
+    }
+
+    public function test_chat_sebelum_pesanan_dan_kirim_ulang(): void
+    {
+        $m = ['messageId' => (string) Str::uuid(), 'message' => 'Halo, <b>buka</b> jam berapa?'];
+        $this->aksi('dewi', '/chat/pesan', $m)->assertOk()->assertJsonPath('data.dariSaya', true);
+        $this->aksi('dewi', '/chat/pesan', $m)->assertOk();
+        $this->masuk('dewi')->getJson('/chat/pesan')->assertJsonCount(1, 'data');
+        $this->aksi('dewi', '/chat/pesan', ['message' => 'Beda'] + $m)->assertStatus(409);
+        $this->aksi('budi', '/chat/pesan', $m)->assertStatus(409);
+        $this->assertSame(1, ChatThread::where('customerId', 'u-dewi')->count());
+
+        // U16: terbaca hanya untuk pesan yang ditandai, per akun.
+        $admin = $this->akun('dimas');
+        $awal = Bacaan::chatBelumDibaca($admin);
+        $this->aksi('dewi', '/chat/baca', ['messageId' => $m['messageId']])->assertNotFound();
+        $this->aksi('dimas', '/admin/aksi/chat/u-dewi/baca', ['messageId' => $m['messageId']])->assertOk();
+        $this->aksi('dimas', '/admin/aksi/chat/u-dewi/baca', ['messageId' => $m['messageId']])->assertOk();
+        $this->assertSame($awal - 1, Bacaan::chatBelumDibaca($admin));
+        $this->aksi('dimas', '/admin/aksi/chat/u-dewi', ['messageId' => (string) Str::uuid(), 'message' => 'Jam 8'])->assertOk();
+        $this->masuk('dewi')->getJson('/chat/pesan')->assertJsonPath('data.1.pengirim', 'Admin')->assertJsonPath('data.1.dibaca', false);
+
+        // Pesanan pertama tetap memakai percakapan yang sama.
+        $id = $this->pesan();
+        $this->aksi('dewi', '/chat/pesan', ['messageId' => (string) Str::uuid(), 'message' => 'Ini pesanannya', 'orderId' => $id])->assertOk();
+        $this->assertSame(1, ChatThread::where('customerId', 'u-dewi')->count());
+    }
+
+    public function test_u15_u19_batas_kirim_chat(): void
+    {
+        $isi = fn ($tambah = []) => ['messageId' => (string) Str::uuid(), 'message' => 'x'] + $tambah;
+        $this->aksi('dewi', '/chat/pesan', $isi(['orderId' => self::contoh(4, 3)]))->assertNotFound();
+        $this->aksi('dimas', '/admin/aksi/chat/u-dewi', $isi(['orderId' => self::contoh(4, 3)]))->assertNotFound();
+        $this->aksi('dimas', '/admin/aksi/chat/u-fajar', $isi())->assertNotFound();
+        $this->aksi('fajar', '/chat/pesan', $isi())->assertForbidden();
+        $this->aksi('fajar', '/admin/aksi/chat/u-rina', $isi())->assertForbidden();
+        $this->aksi('dewi', '/chat/pesan', ['message' => str_repeat('a', 2001)] + $isi())->assertJsonValidationErrors('message');
+        $internal = new ChatThread(['assignmentId' => 'x']);
+        $this->assertFalse($this->akun('dimas')->can('kirim', $internal));
+        $this->assertFalse($this->akun('fajar')->can('kirim', new ChatThread(['customerId' => 'u-rina'])));
+    }
+
+    public function test_chat_berhalaman(): void
+    {
+        foreach (range(1, 55) as $i) {
+            $this->aksi('dewi', '/chat/pesan', ['messageId' => (string) Str::uuid(), 'message' => "Pesan $i"])->assertOk();
+        }
+        $r = $this->masuk('dewi')->getJson('/chat/pesan')->assertJsonCount(50, 'data')->assertJsonPath('adaSebelumnya', true)->assertJsonPath('data.49.message', 'Pesan 55');
+        $this->getJson('/chat/pesan?sebelum='.$r->json('data.0.messageId'))->assertJsonCount(5, 'data')->assertJsonPath('data.0.message', 'Pesan 1')->assertJsonPath('adaSebelumnya', false);
+    }
+
+    public function test_notifikasi_terbaca_saat_dibuka(): void
+    {
+        $n = Notification::where('userId', 'u-rina')->whereNull('readAt')->firstOrFail();
+        $this->masuk('budi')->get("/notifikasi/$n->notificationId")->assertNotFound();
+        $this->masuk('rina')->get("/notifikasi/$n->notificationId")->assertRedirect("/pesanan/$n->orderId");
+        $this->assertNotNull($n->fresh()->readAt);
+    }
+
+    public function test_admin_mengelola_toko(): void
+    {
+        $this->aksi('dimas', '/admin/aksi/produk', ['name' => 'Kartu Nama', 'satuan' => 'per lembar', 'basePrice' => 500, 'isAvailable' => 1, 'options' => ['Bahan' => [['label' => 'Art 260', 'extraPrice' => 0], ['label' => 'Art 310', 'extraPrice' => 100]]]])->assertOk();
+        $p = Product::firstWhere('name', 'Kartu Nama');
+        $this->masuk('dewi')->get('/katalog')->assertSee('Kartu Nama');
+        $this->aksi('dimas', '/admin/aksi/produk', ['productId' => $p->productId, 'name' => 'Kartu Nama', 'basePrice' => 600, 'isAvailable' => 1, 'options' => ['Bahan' => [['label' => 'Art 310', 'extraPrice' => 150]]]])->assertOk();
+        $this->assertSame([['Art 310', 150]], $p->fresh()->options->map(fn ($o) => [$o->label, $o->extraPrice])->all());
+        $this->aksi('dimas', '/admin/aksi/produk', ['name' => 'kartu nama', 'satuan' => 'per lembar', 'basePrice' => -1])->assertJsonValidationErrors(['name', 'basePrice']);
+
+        $akun = fn ($d) => $this->aksi('dimas', '/admin/aksi/pengguna', $d + ['name' => 'Staf', 'email' => 'staf@contoh.test', 'role' => 'designer', 'isActive' => 1]);
+        $akun([])->assertJsonValidationErrors('password');
+        $akun(['password' => 'rahasia-uji'])->assertOk();
+        $akun(['password' => 'rahasia-uji', 'role' => 'admin', 'email' => 'b@contoh.test'])->assertOk();
+        $this->assertSame('designer', User::firstWhere('email', 'b@contoh.test')->role);
+        $akun(['userId' => 'u-rina'])->assertNotFound();
+        $akun(['userId' => 'u-dimas', 'email' => 'dimas@contoh.test', 'isActive' => 0])->assertJsonValidationErrors('isActive');
+
+        $this->aksi('dimas', '/admin/aksi/pengaturan', ['rekening' => ['bank' => 'BXX', 'nomor' => '12-34', 'nama' => 'Toko'], 'kebijakan' => "Satu\n\nDua", 'templatPesan' => 'File buram'])->assertOk();
+        $this->assertSame([['Satu', 'Dua'], 'PrintSir Surakarta'], [Bacaan::toko()['kebijakan'], Bacaan::toko()['nama']]);
+        $this->masuk('dimas')->get('/admin/pesanan/'.self::contoh(4, 5))->assertSee('File buram');
+    }
+}

@@ -1,0 +1,15 @@
+@import '../../../vendor/filament/filament/resources/css/theme.css';
+@import '../printsir.css';
+@source '../../../app/Filament';
+@source '../../views';
+
+/* Sidebar sesuai DESIGN.md: 256px putih, item aktif tint + bar kiri 3px */
+.fi-body { @apply bg-kanvas text-tinta; }
+.fi-sidebar { @apply border-e border-garis bg-white; }
+.fi-sidebar-item-btn { @apply min-h-10; }
+.fi-sidebar-item.fi-active .fi-sidebar-item-btn { @apply bg-tint; box-shadow: inset 3px 0 var(--color-biru); }
+.fi-sidebar-item.fi-active .fi-sidebar-item-label, .fi-sidebar-item.fi-active .fi-sidebar-item-icon { @apply text-biru; }
+/* min-width default item grid membuat tabel melebarkan halaman */
+.fi-page-content > * { min-width: 0; }
+.fi-logo { @apply text-biru; }
+.fi-header-heading { @apply text-[2rem]/tight font-semibold text-tinta; }

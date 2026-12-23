@@ -1,0 +1,105 @@
+/* Token dari references/printsir.tokens.json. Dipakai bersama oleh situs dan panel Filament. */
+@import '@fontsource/poppins/latin-400.css';
+@import '@fontsource/poppins/latin-500.css';
+@import '@fontsource/poppins/latin-600.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+
+@theme static {
+    --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --color-biru: #1045c5;
+    --color-biru-tua: #0c379e;
+    --color-lime: #cbfd04;
+    --color-lime-tua: #b4e000;
+    --color-tinta: #0b1b3f;
+    --color-abu: #6e6e6e;
+    --color-kanvas: #f5f7fb;
+    --color-tint: #eef3ff;
+    --color-garis: #e3e8f2;
+    --color-garis-input: #7c8599;
+    --color-sukses: #15803d;
+    --color-peringatan: #b45309;
+    --color-galat: #b91c1c;
+    --color-aksi: #5b21b6;
+}
+
+@layer base {
+    [x-cloak] { display: none !important; }
+    dialog { margin: auto; }
+}
+
+@layer components {
+    .permukaan-biru {
+        background-color: var(--color-biru);
+        background-image: linear-gradient(rgb(255 255 255 / .15) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .15) 1px, transparent 1px);
+        background-size: 48px 48px;
+        color: #fff;
+        @variant lg { background-size: 96px 96px; }
+    }
+    .display { @apply font-semibold lowercase; letter-spacing: -.05em; line-height: .85; }
+
+    .tombol {
+        @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] border-transparent px-6 py-2 text-center text-sm uppercase transition duration-150 active:scale-[.98];
+        letter-spacing: .02em;
+        &:disabled { @apply cursor-not-allowed opacity-40; }
+        & svg { @apply size-5 shrink-0; }
+    }
+    .tombol-utama { @apply bg-biru text-white hover:enabled:bg-biru-tua; }
+    a.tombol-utama:hover { @apply bg-biru-tua; }
+    .tombol-garis { @apply border-biru text-biru hover:bg-tint; }
+    .tombol-lime { @apply bg-lime text-biru hover:bg-lime-tua; }
+    .tombol-garis-lime { @apply border-lime text-lime hover:bg-white/10; }
+    .tombol-bahaya { @apply bg-galat text-white; }
+    .tombol-teks { @apply px-3 text-biru hover:bg-tint; }
+    .tombol-kecil { @apply min-h-9 px-5 py-1; }
+
+    :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--color-biru); outline-offset: 2px; }
+    .permukaan-biru :focus-visible { outline-color: var(--color-lime); }
+
+    .kartu { @apply min-w-0 rounded-2xl border border-garis bg-white p-4 sm:p-6; }
+    .kode { @apply font-mono text-[13px] font-medium; }
+    .kecil { @apply text-xs font-medium text-abu; letter-spacing: .02em; }
+    .judul-1 { @apply text-[2rem]/tight font-semibold tracking-[-.02em] text-tinta; }
+    .judul-2 { @apply text-2xl/8 font-semibold tracking-[-.01em] text-tinta; }
+    .judul-3 { @apply text-xl/7 font-semibold text-tinta; }
+
+    .isian { @apply block min-h-12 w-full rounded-xl border border-garis-input bg-white px-4 py-2.5 text-base text-tinta placeholder:text-abu; }
+    .isian[aria-invalid='true'] { @apply border-2 border-galat; }
+    .label { @apply mb-1.5 block text-sm font-medium text-tinta; }
+    .galat { @apply mt-1.5 text-xs font-medium text-galat; }
+
+    .segmen { @apply inline-flex max-w-full flex-wrap gap-1 rounded-3xl border border-garis bg-kanvas p-1; }
+    .segmen label { @apply flex min-h-11 cursor-pointer items-center rounded-full px-4 text-sm text-abu; }
+    .segmen label:has(:checked) { @apply bg-biru text-white; }
+    .segmen label:has(:focus-visible) { outline: 2px solid var(--color-biru); outline-offset: 2px; }
+
+    .pilihan { @apply flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-garis p-4; }
+    .pilihan:has(:checked) { @apply border-biru bg-tint ring-1 ring-biru; }
+    .pilihan svg { @apply size-6 shrink-0 text-biru; }
+
+    .lencana { @apply inline-flex min-h-6 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold; & svg { @apply size-3.5 shrink-0; } }
+    .nada-netral { background: #f4f4f5; color: #3f3f46; }
+    .nada-aksi { background: #f5f3ff; color: var(--color-aksi); }
+    .nada-peringatan { background: #fffbeb; color: var(--color-peringatan); }
+    .nada-progres { background: var(--color-tint); color: var(--color-biru); }
+    .nada-sukses { background: #f0fdf4; color: var(--color-sukses); }
+    .nada-galat { background: #fef2f2; color: var(--color-galat); }
+    .info { @apply flex gap-3 rounded-xl px-4 py-3 text-sm; & svg { @apply size-5 shrink-0; } }
+
+    .chip { @apply inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-biru px-5 text-sm text-biru uppercase; }
+    .chip[aria-current='true'], .chip[aria-pressed='true'] { @apply bg-biru text-white; }
+
+    .tabel { @apply relative w-full text-sm; & th { @apply p-3 text-left text-xs font-medium whitespace-nowrap text-abu uppercase; } & td { @apply h-13 border-t border-garis p-3; } & tbody tr:hover { @apply bg-tint; } }
+
+    .dialog { @apply w-[min(32rem,calc(100vw-2rem))] rounded-3xl bg-white p-6 text-tinta sm:p-8; box-shadow: 0 24px 48px rgb(11 27 63 / .18); &::backdrop { background: rgb(11 27 63 / .5); } }
+
+    /* Kartu hero menyebar (frame 185) */
+    @variant lg {
+        .kartu-hero { transform: rotate(var(--putar)) translateY(var(--turun)); transition: transform .4s ease-out; }
+        .kartu-hero:hover { transform: rotate(0deg) translateY(calc(var(--turun) - 8px)); z-index: 10; }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }
+}

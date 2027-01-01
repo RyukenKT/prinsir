@@ -52,7 +52,17 @@ class AturanTest extends TestCase
         $this->assertAuthenticatedAs($u);
         $this->get('/admin')->assertForbidden();
         $this->app['auth']->logout();
-        $this->postJson('/daftar', $d)->assertJsonValidationErrors('email');
+        $this->postJson('/daftar', $d)->assertJsonPath('message', 'Akun sudah tersedia')->assertJsonPath('errors.email.0', 'Akun sudah tersedia');
+    }
+
+    public function test_pesan_galat_berbahasa_indonesia(): void
+    {
+        $this->postJson('/daftar', ['email' => 'x', 'phone' => '0812', 'password' => 'pendek'])
+            ->assertJsonPath('errors.name.0', 'Nama wajib diisi.')->assertJsonPath('errors.password.0', 'Password minimal 8 karakter.')
+            ->assertJsonPath('message', 'Nama wajib diisi. (dan 3 kesalahan lain)')->assertDontSee('validation.');
+        foreach (['accepted', 'after_or_equal', 'between.numeric', 'date_format', 'dimensions', 'exists', 'in', 'integer', 'max.file', 'max.string', 'min.numeric', 'numeric', 'required_if', 'unique', 'uploaded', 'uuid'] as $aturan) {
+            $this->assertTrue(trans()->has("validation.$aturan"), $aturan);
+        }
     }
 
     public function test_u14_percobaan_dibatasi_dan_akun_nonaktif_ditolak(): void
@@ -206,6 +216,29 @@ class AturanTest extends TestCase
         $this->unggahVersi($id)->assertOk();
     }
 
+    public function test_estimasi_jadi_untuk_kedua_layanan(): void
+    {
+        $lusa = today()->addDays(2);
+        foreach ([false, true] as $dibantu) {
+            $id = $this->lunas($dibantu)->orderId;
+            $simpan = fn ($tanggal, $oleh = 'dimas') => $this->aksi($oleh, "/admin/aksi/pesanan/$id/estimasi-jadi", ['estimatedCompletion' => $tanggal]);
+            $this->masuk('dewi')->get("/pesanan/$id")->assertSee('menunggu diisi Admin');
+            $this->masuk('dimas')->get("/admin/pesanan/$id")->assertSee('Tanggal jadi');
+            $simpan(today()->subDay()->toDateString())->assertJsonPath('message', 'Estimasi jadi tidak boleh sebelum hari ini.');
+            $simpan($lusa->toDateString(), 'dewi')->assertForbidden();
+            $simpan($lusa->toDateString(), 'fajar')->assertForbidden();
+            $simpan($lusa->toDateString())->assertOk();
+            $simpan($lusa->toDateString())->assertOk();
+            $this->assertSame(1, Notification::where(['orderId' => $id, 'userId' => 'u-dewi', 'eventType' => 'Estimasi jadi'])->count());
+            $this->masuk('dewi')->get("/pesanan/$id")->assertSee($lusa->translatedFormat('l, j F Y'));
+            $this->masuk('dimas')->get("/admin/pesanan/$id")->assertSee('value="'.$lusa->toDateString().'"', false);
+        }
+        foreach (Order::whereNotIn('orderStatus', Order::DIKERJAKAN)->get() as $o) {
+            $this->masuk('dimas')->get("/admin/pesanan/$o->orderId")->assertDontSee('Tanggal jadi');
+            $this->aksi('dimas', "/admin/aksi/pesanan/$o->orderId/estimasi-jadi", ['estimatedCompletion' => $lusa->toDateString()])->assertStatus(409);
+        }
+    }
+
     public function test_u11_u21_kuota_habis_ditolak_server(): void
     {
         $id = self::contoh(5, 1);
@@ -224,59 +257,52 @@ class AturanTest extends TestCase
         $this->aksi('dimas', '/admin/aksi/pesanan/'.self::contoh(4, 5).'/review', ['decision' => 'passed'])->assertStatus(422);
     }
 
-    public function test_pembatalan_hanya_setelah_tenggat(): void
+    public function test_d9_batal_hanya_sebelum_bayar(): void
     {
+        $batal = fn ($id, $alasan = 'Diminta customer') => $this->aksi('dimas', "/admin/aksi/pesanan/$id/batal", ['reason' => $alasan]);
+        $this->assertEqualsCanonicalizing(['new', 'needs_reupload', 'waiting_price_confirmation', 'waiting_payment', 'payment_rejected'], array_column(Order::BISA_BATAL, 'value'));
+
+        // Batas bayar sudah lewat: alasan boleh kosong.
         $lewat = self::contoh(3, 12);
-        $this->masuk('dimas')->get("/admin/pesanan/$lewat")->assertSee('Batalkan Pesanan');
-        $this->aksi('dimas', "/admin/aksi/pesanan/$lewat/batal", ['refund' => 0])->assertOk();
-        $this->assertSame(S::Cancelled, $this->statusPesanan($lewat));
-        $this->travelTo(Order::find(self::contoh(5, 2))->quotes->last()->paymentDueAt->subMinute());
-        $this->aksi('dimas', '/admin/aksi/pesanan/'.self::contoh(5, 2).'/batal', ['refund' => 0])->assertStatus(409);
-        $this->aksi('dimas', '/admin/aksi/pesanan/'.self::contoh(4, 4).'/batal', ['refund' => 0])->assertStatus(409);
+        $batal($lewat, '')->assertOk();
+        $this->assertSame('Pembayaran tidak masuk dalam 24 jam.', Order::find($lewat)->cancellation->reason);
+
+        foreach (Order::all() as $o) {
+            $bisa = in_array($o->orderStatus, Order::BISA_BATAL, true);
+            $halaman = $this->masuk('dimas')->get("/admin/pesanan/$o->orderId")->assertOk();
+            $bisa ? $halaman->assertSee('Batalkan Pesanan') : $halaman->assertDontSee('Batalkan Pesanan');
+            if (! $bisa) {
+                $batal($o->orderId)->assertStatus(409);
+                $this->assertSame($o->orderStatus, $this->statusPesanan($o->orderId));
+
+                continue;
+            }
+            $this->aksi('dewi', "/admin/aksi/pesanan/$o->orderId/batal", ['reason' => 'x'])->assertForbidden();
+            if (! (in_array($o->orderStatus, Order::BELUM_BAYAR, true) && $o->quotes->last()->paymentDueAt->isPast())) {
+                $batal($o->orderId, '')->assertJsonValidationErrors('reason');
+            }
+            $batal($o->orderId)->assertOk();
+            $this->assertSame(S::Cancelled, $this->statusPesanan($o->orderId));
+            $this->get("/admin/pesanan/$o->orderId")->assertOk()->assertSee('Diminta customer');
+            $this->app['auth']->forgetGuards();
+            $this->actingAs($o->customer)->get("/pesanan/$o->orderId")->assertOk()->assertSee('Diminta customer');
+        }
     }
 
-    public function test_pembatalan_setelah_bayar_dan_pengembalian_dana(): void
+    public function test_d9_customer_membatalkan_sebelum_bayar(): void
     {
-        $batal = fn ($id, $dana, $alasan = 'Diminta customer') => $this->aksi('dimas', "/admin/aksi/pesanan/$id/batal", ['refund' => $dana, 'reason' => $alasan]);
-        $kembali = fn ($id, $tanggal = null) => $this->aksi('dimas', "/admin/aksi/pesanan/$id/pengembalian", ['transferredAt' => $tanggal ?? today()->toDateString(), 'referenceNo' => 'TRX-1']);
-
-        // Belum ada Designer yang mulai: 100%.
-        $utuh = self::contoh(5, 7);
-        $this->aksi('sari', "/admin/aksi/pesanan/$utuh/batal", ['refund' => 100000, 'reason' => 'x'])->assertForbidden();
-        $kembali($utuh)->assertStatus(409);
-        $batal($utuh, 100000, '')->assertJsonValidationErrors('reason');
-        $batal($utuh, 70000)->assertStatus(409);
-        $batal($utuh, 100000)->assertOk();
-        $this->assertTrue(Order::antreanAdmin('pembayaran')->whereKey($utuh)->exists());
-        $this->masuk('sari')->get("/pesanan/$utuh")->assertSee('akan ditransfer Admin')->assertSee('100.000');
-        $kembali($utuh, today()->addDay()->toDateString())->assertJsonValidationErrors('transferredAt');
-        $kembali($utuh)->assertOk();
-        $kembali($utuh)->assertStatus(409);
-        $this->assertSame([100000], DB::table('refunds')->where('orderId', $utuh)->pluck('amount')->map(fn ($n) => (int) $n)->all());
-        $this->assertFalse(Order::antreanAdmin()->whereKey($utuh)->exists());
-        $this->masuk('sari')->get("/pesanan/$utuh")->assertSee('sudah ditransfer');
-
-        // Sudah dimulai: 70%, juga setelah tugas dialihkan ke Designer yang belum mulai.
-        $mulai = $this->lunas(true);
-        $this->aksi('dimas', "/admin/aksi/pesanan/$mulai->orderId/penugasan", ['designerId' => 'u-putri'])->assertOk();
-        $batal($mulai->orderId, (int) round($mulai->totalPrice * 0.7))->assertOk();
-        $this->unggahVersi($mulai->orderId, 'putri')->assertStatus(409);
-        $this->masuk('putri')->get("/designer/tugas/$mulai->orderId")->assertOk()->assertDontSee('Diminta customer');
-
-        // Desain sendiri yang belum dicetak: 70%.
-        $mandiri = self::contoh(3, 9);
-        $batal($mandiri, 104000)->assertStatus(409);
-        $batal($mandiri, 72800)->assertOk();
-        $this->assertTrue(Order::antreanAdmin('pembayaran')->whereKey($mandiri)->exists());
-        $kembali($mandiri)->assertOk();
-
-        // Dibantu desain dan sudah Siap Produksi: batal tanpa pengembalian. Setelah dicetak tidak bisa batal.
-        $siap = self::contoh(4, 3);
-        $this->aksi('rina', "/pesanan/$siap/desain", ['reviewAction' => 'approved', 'versionNumber' => 2])->assertOk();
-        $batal($siap, 0)->assertOk();
-        $this->assertFalse(Order::antreanAdmin()->whereKey($siap)->exists());
-        $kembali($siap)->assertStatus(409);
-        $batal(self::contoh(3, 11), 0)->assertStatus(409);
+        foreach (Order::with('customer', 'quotes')->get() as $o) {
+            $pemilik = substr($o->customerId, 2);
+            $bisa = in_array($o->orderStatus, Order::BISA_BATAL, true);
+            $khusus = $o->orderStatus === S::WaitingPriceConfirmation && $o->quotes->last()->kind === 'custom';
+            $halaman = $this->masuk($pemilik)->get("/pesanan/$o->orderId")->assertOk();
+            $bisa && ! $khusus ? $halaman->assertSee('Batalkan Pesanan') : $halaman->assertDontSee('Batalkan Pesanan');
+            $this->aksi($pemilik === 'dewi' ? 'budi' : 'dewi', "/pesanan/$o->orderId/batal")->assertNotFound();
+            $this->aksi($pemilik, "/pesanan/$o->orderId/batal")->assertStatus($bisa ? 200 : 409);
+            $this->assertSame($bisa ? S::Cancelled : $o->orderStatus, $this->statusPesanan($o->orderId));
+            $this->assertSame((int) $bisa, Notification::where(['userId' => 'u-dimas', 'orderId' => $o->orderId, 'message' => 'Dibatalkan oleh customer.'])->count());
+            $this->get("/pesanan/$o->orderId")->assertOk();
+        }
     }
 
     public function test_admin_hanya_dibuat_lewat_perintah(): void
@@ -388,6 +414,59 @@ class AturanTest extends TestCase
         $internal = new ChatThread(['assignmentId' => 'x']);
         $this->assertFalse($this->akun('dimas')->can('kirim', $internal));
         $this->assertFalse($this->akun('fajar')->can('kirim', new ChatThread(['customerId' => 'u-rina'])));
+    }
+
+    public function test_d11_chat_admin_designer_per_tugas(): void
+    {
+        Storage::fake('local');
+        $id = $this->lunas(true)->orderId;
+        $isi = fn ($tambah = []) => $tambah + ['messageId' => (string) Str::uuid(), 'message' => 'Logo pakai versi putih'];
+        [$admin, $designer] = ["/admin/aksi/chat-tugas/$id", "/designer/aksi/chat-tugas/$id"];
+        $awal = Bacaan::chatBelumDibaca($this->akun('dimas'));
+
+        $m = $isi(['attachment' => DatabaseSeeder::berkas('bukti.png')]);
+        $this->aksi('dimas', $admin, $m)->assertOk()->assertJsonPath('data.dariSaya', true);
+        $this->masuk('fajar')->getJson($designer)->assertJsonCount(1, 'data')->assertJsonPath('data.0.pengirim', 'Admin')->assertJsonPath('data.0.dibaca', false);
+        $this->get(Bacaan::tautan('lampiran', $m['messageId']))->assertOk();
+        $this->get('/designer/live-chat')->assertOk()->assertSee('Logo pakai versi putih')->assertSee('placeholder="Tulis pesan…"', false);
+        $this->assertSame(1, Bacaan::chatTugasBelumDibaca($this->akun('fajar')));
+        $this->aksi('fajar', "$designer/baca", ['messageId' => $m['messageId']])->assertOk();
+        $this->assertSame(0, Bacaan::chatTugasBelumDibaca($this->akun('fajar')));
+
+        $this->aksi('fajar', $designer, $isi(['message' => 'Siap, dikerjakan']))->assertOk();
+        $this->masuk('dimas')->getJson($admin)->assertJsonCount(2, 'data')->assertJsonPath('data.1.pengirim', $this->akun('fajar')->name);
+        $this->assertSame($awal + 1, Bacaan::chatBelumDibaca($this->akun('dimas')));
+        $this->get("/admin/live-chat?tugas=$id")->assertOk()->assertSee('Siap, dikerjakan');
+
+        // Customer dan Designer lain tidak melihat, membalas, atau membuka lampirannya.
+        $this->masuk('dewi')->getJson('/chat/pesan')->assertJsonCount(0, 'data');
+        $this->get(Bacaan::tautan('lampiran', $m['messageId']))->assertNotFound();
+        $this->aksi('dewi', $designer, $isi())->assertForbidden();
+        $this->masuk('putri')->getJson($designer)->assertNotFound();
+        $this->get(Bacaan::tautan('lampiran', $m['messageId']))->assertNotFound();
+        $this->aksi('putri', $designer, $isi())->assertNotFound();
+        $this->aksi('fajar', $admin, $isi())->assertForbidden();
+        $this->aksi('dimas', $admin, $isi(['orderId' => $id]))->assertNotFound();
+
+        // Pengalihan membuka percakapan baru. Isi lama tidak ikut ke Designer pengganti.
+        $this->aksi('dimas', "/admin/aksi/pesanan/$id/penugasan", ['designerId' => 'u-putri'])->assertOk();
+        $this->masuk('fajar')->getJson($designer)->assertNotFound();
+        $this->masuk('putri')->getJson($designer)->assertJsonCount(0, 'data');
+        $this->assertSame($awal, Bacaan::chatBelumDibaca($this->akun('dimas')));
+    }
+
+    public function test_d11_chat_tugas_tertutup_setelah_selesai_atau_batal(): void
+    {
+        $isi = fn () => ['messageId' => (string) Str::uuid(), 'message' => 'x'];
+        foreach ([['designer_assignments', ['assignmentStatus' => 'completed']], ['orders', ['orderStatus' => 'cancelled']]] as [$tabel, $ubah]) {
+            $id = $this->lunas(true)->orderId;
+            $this->aksi('dimas', "/admin/aksi/chat-tugas/$id", $isi())->assertOk();
+            DB::table($tabel)->where('orderId', $id)->update($ubah);
+            $this->aksi('fajar', "/designer/aksi/chat-tugas/$id", $isi())->assertForbidden();
+            $this->aksi('dimas', "/admin/aksi/chat-tugas/$id", $isi())->assertForbidden();
+            $this->masuk('fajar')->getJson("/designer/aksi/chat-tugas/$id")->assertOk()->assertJsonCount(1, 'data');
+            $this->get("/designer/live-chat?tugas=$id")->assertOk()->assertSee('Tugas ini sudah ditutup')->assertDontSee('placeholder="Tulis pesan…"', false);
+        }
     }
 
     public function test_chat_berhalaman(): void

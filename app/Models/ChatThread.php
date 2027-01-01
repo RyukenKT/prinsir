@@ -13,6 +13,11 @@ class ChatThread extends Dasar
         return $this->belongsTo(User::class, 'customerId');
     }
 
+    public function assignment()
+    {
+        return $this->belongsTo(DesignerAssignment::class, 'assignmentId');
+    }
+
     public function messages()
     {
         return $this->hasMany(ChatMessage::class, 'threadId');

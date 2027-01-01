@@ -2,16 +2,18 @@
 
 ## Keputusan yang sudah diambil
 
-- D11 (22 Desember 2026): grafik pemasukan dan chat internal Admin–Designer ditunda ke fase 2, sesuai PRD §10. Akses kanal internal tetap tertutup.
+- D11 (22 Desember 2026, diubah 24 Desember 2026): chat internal Admin–Designer dibangun, satu percakapan per tugas desain, tertutup untuk Customer. Grafik pemasukan tetap fase 2.
 - F18 (22 Desember 2026): notifikasi email tetap di fase 2. MVP memakai notifikasi di dalam web.
 - D7 (22 Desember 2026): akun Admin dibuat langsung di database dengan `php artisan printsir:admin`. Dari web, Admin hanya bisa menambah Designer. Lupa password ditunda ke fase 2. Email dan nomor tidak diverifikasi. Sesi 2 jam.
 - D8 (22 Desember 2026): Customer hanya mendapat preview bertanda air, bukan master. Designer tidak melihat nama, kontak, harga, atau pembayaran. Tautan file berlaku 30–60 menit.
-- D9 (22 Desember 2026): Customer meminta batal lewat Live Chat, Admin memutuskan dan mencatat pengembalian dana. Bukti yang terlambat diterima selama pesanan belum dibatalkan.
+- D9 (22 Desember 2026, diubah 24 Desember 2026): pesanan hanya bisa dibatalkan sebelum dibayar. Customer membatalkan sendiri di detail pesanan (alasan opsional), Admin juga bisa (alasan wajib). Setelah dibayar tidak ada pembatalan dan pengembalian dana di web. Bukti yang terlambat diterima selama pesanan belum dibatalkan.
 - D10: Siap Produksi otomatis setelah pembayaran sah atau desain disetujui.
 
-Cara D9 dihitung: 100% sebelum Designer mengisi estimasi, 70% sesudahnya, 0% sejak Siap Produksi. Pesanan desain sendiri langsung Siap Produksi setelah pembayaran sah, jadi khusus layanan itu dana kembali 70% sampai mulai dicetak. Ini keputusan pengguna yang berbeda dari RULES §3 dan PRD §5.3. Setelah mulai dicetak, pesanan tidak bisa dibatalkan.
+Ini keputusan pengguna yang berbeda dari RULES §3 dan PRD §5.3 (100%, 70%, 0%). Bukti yang sedang diperiksa harus ditolak dulu sebelum pesanan bisa dibatalkan. Tabel `refunds` tetap ada di database, tetapi tidak dipakai.
 
 Perlu diisi toko: harga, rekening, kebijakan, alamat dan lokasi. Perlu ditetapkan: batas ukuran bukti bayar (sekarang mengikuti batas server 50 MB) dan lampiran chat (sementara 10 MB).
+
+Estimasi jadi (24 Desember 2026, permintaan pengguna): diisi Admin di detail pesanan untuk desain sendiri dan jasa desain, disimpan di `orders.estimatedCompletion`, tampil di bawah status pada detail pesanan Customer. Estimasi desain (`designEta`) tetap diisi Designer.
 
 Belum dibuat: notifikasi estimasi desain yang terlewat. Tugasnya tetap ditandai "(lewat)" di layar Designer.
 
@@ -41,7 +43,7 @@ Tes server berjalan di MySQL 8.4 pada database `printsir_v2_test`. Tes browser m
 | U16 | Kanal internal tertutup (D11) | Tidak ada layarnya |
 | U19 | Lulus | Hanya tampilan |
 
-Tambahan di server dan browser: pembatalan setelah bayar, pengembalian dana, dan preview bertanda air.
+Tambahan di server dan browser: pembatalan hanya sebelum bayar dan preview bertanda air.
 
 Tambahan di server: klik ganda, pembuatan pesanan, dan pesan pertama yang dikirim tiga proses bersamaan; pengalihan Designer; tautan file kedaluwarsa.
 

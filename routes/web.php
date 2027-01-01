@@ -48,6 +48,7 @@ Route::middleware(['auth', 'peran:customer'])->group(function () {
     Route::post('/pesanan/{order}/file', [PesananController::class, 'file'])->name('pesanan.file');
     Route::post('/pesanan/{order}/harga', [PesananController::class, 'harga'])->name('pesanan.harga');
     Route::post('/pesanan/{order}/pembayaran', [PesananController::class, 'bukti'])->name('pesanan.pembayaran');
+    Route::post('/pesanan/{order}/batal', [PesananController::class, 'batal'])->name('pesanan.batal');
     Route::post('/pesanan/{order}/desain', [PesananController::class, 'tinjau'])->name('pesanan.desain');
 });
 
@@ -55,12 +56,15 @@ Route::middleware(['auth', 'peran:admin'])->prefix('admin/aksi')->name('admin.ak
     Route::get('/chat/{customer}', [ChatController::class, 'pesan'])->name('chat.pesan');
     Route::post('/chat/{customer}', [ChatController::class, 'kirim'])->name('chat.kirim');
     Route::post('/chat/{customer}/baca', [ChatController::class, 'baca'])->name('chat.baca');
+    Route::get('/chat-tugas/{order}', [ChatController::class, 'pesan'])->name('chat-tugas.pesan');
+    Route::post('/chat-tugas/{order}', [ChatController::class, 'kirim'])->name('chat-tugas.kirim');
+    Route::post('/chat-tugas/{order}/baca', [ChatController::class, 'baca'])->name('chat-tugas.baca');
     Route::post('/pesanan/{order}/review', [PesananController::class, 'review'])->name('review');
     Route::post('/pesanan/{order}/pembayaran', [PesananController::class, 'pembayaran'])->name('pembayaran');
     Route::post('/pesanan/{order}/batal', [PesananController::class, 'batal'])->name('batal');
-    Route::post('/pesanan/{order}/pengembalian', [PesananController::class, 'pengembalian'])->name('pengembalian');
     Route::post('/pesanan/{order}/penugasan', [PesananController::class, 'penugasan'])->name('penugasan');
     Route::post('/pesanan/{order}/desain', [PesananController::class, 'desain'])->name('desain');
+    Route::post('/pesanan/{order}/estimasi-jadi', [PesananController::class, 'estimasiJadi'])->name('estimasi-jadi');
     Route::post('/pesanan/{order}/produksi', [PesananController::class, 'produksi'])->name('produksi');
     Route::post('/produk', [TokoController::class, 'produk'])->name('produk');
     Route::post('/pengguna', [TokoController::class, 'pengguna'])->name('pengguna');
@@ -68,6 +72,9 @@ Route::middleware(['auth', 'peran:admin'])->prefix('admin/aksi')->name('admin.ak
 });
 
 Route::middleware(['auth', 'peran:designer'])->prefix('designer/aksi')->name('designer.aksi.')->group(function () {
+    Route::get('/chat-tugas/{order}', [ChatController::class, 'pesan'])->name('chat-tugas.pesan');
+    Route::post('/chat-tugas/{order}', [ChatController::class, 'kirim'])->name('chat-tugas.kirim');
+    Route::post('/chat-tugas/{order}/baca', [ChatController::class, 'baca'])->name('chat-tugas.baca');
     Route::post('/tugas/{order}/estimasi', [PesananController::class, 'estimasi'])->name('estimasi');
     Route::post('/tugas/{order}/versi', [PesananController::class, 'versi'])->name('versi');
 });

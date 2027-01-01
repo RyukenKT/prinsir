@@ -5,11 +5,13 @@ namespace App\Policies;
 use App\Models\ChatThread;
 use App\Models\User;
 
-/** Kanal internal (assignmentId) tertutup sampai fase 2 (D11). Designer tidak punya akses kirim (D3). */
+/** Thread Customer: Customer pemilik dan Admin, Designer hanya baca (D3). Thread tugas: Admin dan Designer tugas itu selama tugas terbuka (D11). */
 class ChatThreadPolicy
 {
     public function kirim(User $u, ChatThread $t): bool
     {
-        return $u->isActive && $t->customerId && ($u->role === 'admin' || $t->customerId === $u->userId);
+        $pemilik = $t->customerId ?? ($t->assignment?->terbuka() ? $t->assignment->designerId : null);
+
+        return $u->isActive && $pemilik && ($u->role === 'admin' || $pemilik === $u->userId);
     }
 }

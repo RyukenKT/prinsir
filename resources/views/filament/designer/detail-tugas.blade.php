@@ -1,7 +1,7 @@
 @php
     use App\Enums\OrderStatus as S;
     $dikerjakan = $o['orderStatus'] === S::Designing; $kunci = $o['designEta'] ? null : 'Isi estimasi selesai terlebih dahulu.';
-    $berikut = count($o['versions']) + 1; $revisi = collect($o['versions'])->where('customerAction', 'revision');
+    $berikut = count($o['versions']) + 1; $revisi = collect($o['versions'])->where('customerAction', 'revision')->last();
 @endphp
 <x-filament-panels::page>
     <header class="flex items-start gap-2"><a href="/designer" class="grid size-11 shrink-0 place-items-center rounded-full text-biru hover:bg-tint" aria-label="Kembali ke Tugas Saya"><x-ps-arrow-left class="size-5" /></a><div><div class="flex flex-wrap items-center gap-3"><h1 class="kode text-base!">{{ $o['orderCode'] }}</h1><x-status :status="$o['orderStatus']" /></div><p class="text-sm text-abu">{{ $o['judul'] }} · {{ $o['quantity'] }} {{ $o['unit'] }} · {{ implode(' · ', $o['specs']) }}</p></div></header>
@@ -10,9 +10,10 @@
             <section class="kartu space-y-4"><h2 class="judul-3">Brief dari customer</h2><p>{{ $o['brief']['description'] }}</p><p><span class="kecil block">Ukuran</span>{{ $o['brief']['ukuran'] }}</p>
                 @if ($o['brief']['references'])<div><p class="kecil mb-2">Gambar referensi</p><div class="grid grid-cols-3 gap-3">@foreach ($o['brief']['references'] as $r)<a href="{{ $r['url'] }}" target="_blank" rel="noopener" class="tombol-teks text-sm text-biru underline">@if ($r['gambar'])<img src="{{ $r['url'] }}" alt="Referensi {{ $loop->iteration }}" class="aspect-[4/3] w-full rounded-lg object-cover">@else Buka file referensi @endif</a>@endforeach</div></div>@endif
                 @if ($o['instructions'])<div class="info nada-progres flex-col gap-1!"><p class="font-medium">Instruksi Admin</p><p class="text-tinta">{{ $o['instructions'] }}</p></div>@endif
-                @if ($revisi->isNotEmpty())<div><p class="kecil mb-2">Catatan revisi</p><ul class="space-y-2">@foreach ($revisi as $v)<li class="rounded-lg border border-garis p-3 text-sm"><span class="kode text-biru">v{{ $v['versionNumber'] }}</span> {{ $v['comments'] }}<span class="kecil block">Diteruskan apa adanya dari customer</span></li>@endforeach</ul></div>@endif</section>
+                @if ($revisi)<div><p class="kecil mb-2">Catatan revisi terakhir</p><div class="rounded-lg border border-garis p-3 text-sm"><span class="kode text-biru">v{{ $revisi['versionNumber'] }}</span> {{ $revisi['comments'] }}<span class="kecil block">Diteruskan apa adanya dari customer</span></div></div>@endif</section>
             <section class="kartu"><h2 class="judul-3">Pesan customer dan Admin</h2><p class="kecil">Hanya baca. Hanya pesan yang ditautkan ke pesanan ini.</p>
                 <ul class="mt-4 space-y-3">@forelse ($pesan as $p)<li class="rounded-lg bg-kanvas p-3 text-sm"><p class="break-words whitespace-pre-wrap">{{ $p['message'] }}</p><p class="kecil mt-1">{{ $p['pengirim'] }} · @waktu(\Carbon\Carbon::parse($p['sentAt'])) WIB</p></li>@empty<li class="text-sm text-abu">Belum ada pesan untuk pesanan ini.</li>@endforelse</ul></section>
+            <section class="kartu"><h2 class="judul-3">Ada pertanyaan soal tugas ini?</h2><a href="/designer/live-chat?tugas={{ $o['orderId'] }}" class="tombol tombol-garis mt-3 w-full">Chat Admin<x-ps-message-circle /></a></section>
         </div>
         <section class="kartu space-y-5"><h2 class="judul-3">Unggah desain</h2>
             @if ($dikerjakan)

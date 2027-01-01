@@ -29,6 +29,7 @@ Semua POST membawa `X-CSRF-TOKEN` dan `Accept: application/json`. `{order}` adal
 |---|---|---|
 | `pesanan.simpan` POST /pesanan | productId, specs[nama], quantity, notes, designService; `file` bila desain sendiri; `brief[description]`, `brief[ukuran]`, `reference` bila dibantu | `new`. Harga dihitung ulang di server. |
 | `pesanan.file` /pesanan/{order}/file | file (PDF, CDR, AI, PSD, PNG, JPG, maks 50 MB) | `new` |
+| `pesanan.batal` …/batal | reason (opsional) | Hanya sebelum dibayar (`Order::BISA_BATAL`), selain itu 409. Admin mendapat notifikasi. |
 | `pesanan.harga` …/harga | decision: accepted atau rejected, decisionNote | Tolak hanya untuk penawaran khusus (U20) |
 | `pesanan.pembayaran` …/pembayaran | proof (JPG, PNG, PDF), policyAccepted=1 | `payment_verification`. Bukti lama tetap disimpan. |
 | `pesanan.desain` …/desain | reviewAction: approved atau revision, versionNumber, comments (wajib untuk revision) | Revisi ditolak saat kuota 0 (U11, U21) |
@@ -39,8 +40,8 @@ Semua POST membawa `X-CSRF-TOKEN` dan `Accept: application/json`. `{order}` adal
 |---|---|
 | `review` /pesanan/{order}/review | decision: passed atau needs_reupload; notes (wajib untuk needs_reupload); kind=custom, printCost, designCost untuk penawaran khusus |
 | `pembayaran` | decision: verified (amount, harus sama dengan tagihan) atau rejected (notes wajib) |
-| `batal` | reason (wajib bila sudah dibayar), refund: jumlah yang dilihat Admin, 409 bila berbeda dari hitungan server |
-| `pengembalian` | transferredAt (Y-m-d), referenceNo. Jumlah dihitung server, hanya sekali per pesanan. |
+| `estimasi-jadi` | estimatedCompletion (Y-m-d, paling awal hari ini). Setelah dibayar sampai Diproduksi (`Order::DIKERJAKAN`), untuk kedua layanan. Customer mendapat notifikasi bila tanggalnya berubah. |
+| `batal` | reason (wajib, kecuali batas bayar sudah lewat). Hanya sebelum dibayar (`Order::BISA_BATAL`), selain itu 409. |
 | `penugasan` | designerId, instructions. Bisa dikirim lagi selama Desain Dikerjakan untuk mengalihkan tugas. |
 | `desain` | decision: passed atau returned, versionNumber, notes (wajib untuk returned) |
 | `produksi` | orderStatus: in_production, ready_for_pickup, atau completed (hanya satu langkah maju) |
@@ -71,7 +72,11 @@ Satu thread per customer. Customer memakai `chat.pesan`, `chat.kirim`, `chat.bac
  "attachmentURL": null, "sentAt": "2026-12-04T13:50:00+07:00", "dibaca": true}
 ```
 
-Designer hanya menerima pesan dengan `orderId` tugasnya, tanpa kotak balas (D3, U19).
+Dari percakapan Customer, Designer hanya menerima pesan dengan `orderId` tugasnya, tanpa kotak balas (D3, U19).
+
+### Chat Admin–Designer (D11)
+
+Satu thread per penugasan (`chat_threads.assignmentId`), memakai bentuk data yang sama tanpa `orderId` di pesan. Route: `admin.aksi.chat-tugas.*` dan `designer.aksi.chat-tugas.*` dengan `{order}`. Customer dan Designer lain ditolak. Saat tugas dialihkan, Designer pengganti mendapat percakapan baru dan yang lama tidak bisa dibuka lagi. Tugas yang selesai atau pesanan yang batal hanya bisa dibaca.
 
 ## Data baca
 

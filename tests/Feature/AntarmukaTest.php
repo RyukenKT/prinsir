@@ -76,7 +76,7 @@ class AntarmukaTest extends TestCase
     public function test_semua_halaman_staf_terbuka(): void
     {
         $this->masuk('dimas');
-        foreach (['', '/pesanan', '/live-chat', '/katalog-tarif', '/pengguna', '/pengaturan', '/notifikasi'] as $url) {
+        foreach (['', '/pesanan', '/live-chat', '/live-chat?tugas=semua', '/katalog-tarif', '/pengguna', '/pengaturan', '/notifikasi'] as $url) {
             $this->get("/admin$url")->assertOk();
         }
         foreach (Order::all() as $o) {
@@ -84,7 +84,7 @@ class AntarmukaTest extends TestCase
         }
         foreach (['fajar', 'putri'] as $id) {
             $this->masuk($id);
-            foreach (['', '/menunggu-review', '/riwayat', '/notifikasi'] as $url) {
+            foreach (['', '/menunggu-review', '/riwayat', '/live-chat', '/notifikasi'] as $url) {
                 $this->get("/designer$url")->assertOk();
             }
             foreach (Bacaan::tugas("u-$id") as $o) {
@@ -140,6 +140,14 @@ class AntarmukaTest extends TestCase
             ->assertSee('Hijaunya tolong yang terang')->assertDontSee($umum)->assertDontSee('mau tanya')->assertDontSee('Tulis pesan')->assertDontSee('Rina Maharani');
         $this->getJson('/admin/aksi/chat/u-rina')->assertForbidden();
         $this->masuk('putri')->get('/designer/tugas/'.self::contoh(5, 1))->assertOk()->assertDontSee('Hijaunya tolong yang terang')->assertDontSee($umum);
+    }
+
+    public function test_designer_melihat_brief_customer(): void
+    {
+        foreach (Order::has('assignment')->with('brief', 'assignment')->get() as $o) {
+            $halaman = $this->masuk(substr($o->assignment->designerId, 2))->get("/designer/tugas/$o->orderId")->assertOk()->assertSee('Brief dari customer')->assertSee($o->brief->description)->assertSee($o->brief->notes);
+            $o->brief->referenceURL && $halaman->assertSee('/berkas/referensi/');
+        }
     }
 
     public function test_designer_tidak_menerima_data_bayar_dan_kontak(): void

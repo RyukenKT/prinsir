@@ -9,13 +9,17 @@ class Order extends Dasar
 {
     const BELUM_BAYAR = [OrderStatus::WaitingPayment, OrderStatus::PaymentRejected];
 
-    const BISA_KEMBALI = [OrderStatus::Designing, OrderStatus::AdminDesignReview, OrderStatus::WaitingCustomerReview];
+    /** Hanya sebelum dibayar. Bukti yang sedang diperiksa harus ditolak dulu. */
+    const BISA_BATAL = [OrderStatus::New, OrderStatus::NeedsReupload, OrderStatus::WaitingPriceConfirmation, ...self::BELUM_BAYAR];
+
+    /** Sudah dibayar dan belum siap diambil: Admin mengisi estimasi jadi, Customer melihatnya. */
+    const DIKERJAKAN = [OrderStatus::Designing, OrderStatus::AdminDesignReview, OrderStatus::WaitingCustomerReview, OrderStatus::ReadyForProduction, OrderStatus::InProduction];
 
     protected $table = 'orders';
 
     protected $primaryKey = 'orderId';
 
-    protected $casts = ['orderStatus' => OrderStatus::class, 'totalPrice' => 'integer', 'designEta' => 'immutable_datetime', 'createdAt' => 'immutable_datetime', 'updatedAt' => 'immutable_datetime'];
+    protected $casts = ['orderStatus' => OrderStatus::class, 'totalPrice' => 'integer', 'designEta' => 'immutable_datetime', 'estimatedCompletion' => 'immutable_datetime', 'createdAt' => 'immutable_datetime', 'updatedAt' => 'immutable_datetime'];
 
     public function customer()
     {
@@ -53,19 +57,9 @@ class Order extends Dasar
         return $this->hasOne(DesignerAssignment::class, 'orderId')->where('assignmentStatus', '<>', 'cancelled');
     }
 
-    public function assignments()
-    {
-        return $this->hasMany(DesignerAssignment::class, 'orderId');
-    }
-
     public function cancellation()
     {
         return $this->hasOne(Cancellation::class, 'orderId');
-    }
-
-    public function refund()
-    {
-        return $this->hasOne(Refund::class, 'orderId');
     }
 
     public function deliverables()
@@ -83,27 +77,13 @@ class Order extends Dasar
         $q->whereHas('assignment', fn ($a) => $a->where('designerId', $designerId));
     }
 
-    /** Giliran Admin, termasuk tugas tanpa Designer, pembayaran lewat tenggat, dan dana yang belum dikembalikan. */
+    /** Giliran Admin, termasuk tugas tanpa Designer, dan pembayaran lewat tenggat. */
     public function scopeAntreanAdmin(Builder $q, string $kelompok = ''): void
     {
         $status = array_filter(OrderStatus::cases(), fn ($s) => $kelompok ? $s->antreanAdmin() === $kelompok : $s->antreanAdmin());
         $q->where(fn ($q) => $q->whereIn('orderStatus', $status)
             ->when(in_array($kelompok, ['', 'desain']), fn ($q) => $q->orWhere(fn ($q) => $q->where('orderStatus', OrderStatus::Designing)->doesntHave('assignment')))
-            ->when(in_array($kelompok, ['', 'pembayaran']), fn ($q) => $q->orWhere(fn ($q) => $q->whereIn('orderStatus', self::BELUM_BAYAR)->whereHas('quotes', fn ($q) => $q->where('paymentDueAt', '<', now())))
-                ->orWhere(fn ($q) => $q->where('orderStatus', OrderStatus::Cancelled)->doesntHave('refund')->whereRelation('payments', 'paymentStatus', 'verified')->where(fn ($q) => $q->where('designService', 'self')->orWhereRelation('cancellation', 'previousStatus', '<>', OrderStatus::ReadyForProduction)))));
-    }
-
-    /** Dana yang harus dikembalikan bila batal: 100% sebelum Designer mulai, 70% sesudahnya, nol sejak Siap Produksi. Desain sendiri 70% sampai mulai dicetak. */
-    public function danaKembali(): int
-    {
-        $status = $this->cancellation ? OrderStatus::from($this->cancellation->previousStatus) : $this->orderStatus;
-        $lunas = $this->payments->firstWhere('paymentStatus', 'verified');
-        $mandiri = $this->designService === 'self' && $status === OrderStatus::ReadyForProduction;
-        if (! $lunas || ! ($mandiri || in_array($status, self::BISA_KEMBALI, true))) {
-            return 0;
-        }
-
-        return ! $mandiri && $this->assignments->whereNotNull('startedAt')->isEmpty() ? $lunas->amount : (int) round($lunas->amount * 0.7);
+            ->when(in_array($kelompok, ['', 'pembayaran']), fn ($q) => $q->orWhere(fn ($q) => $q->whereIn('orderStatus', self::BELUM_BAYAR)->whereHas('quotes', fn ($q) => $q->where('paymentDueAt', '<', now())))));
     }
 
     public function sisaRevisi(): int

@@ -3,7 +3,7 @@
     $s = $o['orderStatus']; $aksi = fn ($n) => route("admin.aksi.$n", $o['orderId']);
     $versi = collect($o['versions'])->last(); $bukti = collect($o['payments'])->last();
     $produksi = [S::ReadyForProduction, S::InProduction, S::ReadyForPickup, S::Completed]; $tahap = array_search($s, $produksi, true);
-    $bisaBatal = $o['lewatTenggat'] || in_array($s, [...App\Models\Order::BISA_KEMBALI, S::ReadyForProduction]);
+    $bisaBatal = in_array($s, App\Models\Order::BISA_BATAL);
     $tunggu = ! in_array($s, [S::New, S::PaymentVerification, S::AdminDesignReview, S::ReadyForProduction, S::InProduction, S::ReadyForPickup]) && ! ($s === S::Designing && ! $o['designerId']);
 @endphp
 <x-filament-panels::page>
@@ -30,7 +30,7 @@
 
         <div class="space-y-6">
             <section class="kartu space-y-4"><h2 class="judul-3">Tindakan</h2>
-                @if ($o['designService'] === 'assisted' && $o['designerId'])<dl class="space-y-2 text-sm"><div class="flex justify-between"><dt class="text-abu">Designer</dt><dd>{{ $o['designerName'] }}</dd></div><div class="flex justify-between"><dt class="text-abu">Estimasi</dt><dd>{{ $o['designEta']?->translatedFormat('j M Y') ?? 'Belum diisi' }}</dd></div></dl><x-kuota :sisa="$o['sisaRevisi']" />@endif
+                @if ($o['designService'] === 'assisted' && $o['designerId'])<dl class="space-y-2 text-sm"><div class="flex justify-between"><dt class="text-abu">Designer</dt><dd>{{ $o['designerName'] }}</dd></div><div class="flex justify-between"><dt class="text-abu">Estimasi</dt><dd>{{ $o['designEta']?->translatedFormat('j M Y') ?? 'Belum diisi' }}</dd></div></dl><x-kuota :sisa="$o['sisaRevisi']" /><a href="/admin/live-chat?tugas={{ $o['orderId'] }}" class="tombol tombol-garis w-full">Chat Designer<x-ps-message-circle /></a>@endif
 
                 @if ($s === S::New)
                     <div x-data="{ khusus: false }"><p class="text-sm text-abu">Harga dihitung sistem</p><p class="text-xl font-semibold tabular-nums">@rupiah($o['totalPrice'])</p>
@@ -45,7 +45,7 @@
                     <button type="button" class="tombol tombol-bahaya w-full" onclick="document.getElementById('bukti-tolak').showModal()">Tidak Valid</button>
                 @elseif ($s === S::Designing)
                     @if ($o['designerId'])<p class="text-sm text-abu">Alihkan tugas bila Designer berhalangan. Designer lama langsung kehilangan akses dan estimasi diisi ulang.</p>@endif
-                    <form method="post" action="{{ $aksi('penugasan') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-3"><div><label class="label" for="designerId">Designer</label><select id="designerId" name="designerId" required class="isian"><option value="">Pilih designer</option>@foreach ($designer->where('userId', '<>', $o['designerId']) as $d)<option value="{{ $d->userId }}">{{ $d->name }}</option>@endforeach</select></div><div><label class="label" for="instructions">Instruksi tambahan (opsional)</label><textarea id="instructions" name="instructions" maxlength="1000" class="isian min-h-24"></textarea><p class="kecil mt-1">Terlihat oleh designer</p></div><x-hasil-aksi /><button class="tombol tombol-utama w-full" :disabled="mengirim">{{ $o['designerId'] ? 'Alihkan Tugas' : 'Tugaskan' }}</button></form>
+                    <form method="post" action="{{ $aksi('penugasan') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-3"><div><label class="label" for="designerId">Designer</label><select id="designerId" name="designerId" required class="isian"><option value="">Pilih designer</option>@foreach ($designer->where('userId', '<>', $o['designerId']) as $d)<option value="{{ $d->userId }}">{{ $d->name }}</option>@endforeach</select></div><div><label class="label" for="instructions">Instruksi tambahan (opsional)</label><textarea id="instructions" name="instructions" maxlength="1000" class="isian min-h-24"></textarea><p class="kecil mt-1">Brief, catatan, dan referensi customer otomatis terlihat oleh designer. Isi hanya bila ada tambahan darimu.</p></div><x-hasil-aksi /><button class="tombol tombol-utama w-full" :disabled="mengirim">{{ $o['designerId'] ? 'Alihkan Tugas' : 'Tugaskan' }}</button></form>
                 @elseif ($s === S::AdminDesignReview)
                     <form method="post" action="{{ $aksi('desain') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-3"><input type="hidden" name="decision" value="passed"><input type="hidden" name="versionNumber" value="{{ $versi['versionNumber'] }}"><x-hasil-aksi /><button class="tombol tombol-utama w-full" :disabled="mengirim">Teruskan ke Customer</button></form>
                     <button type="button" class="tombol tombol-garis w-full" onclick="document.getElementById('kembalikan').showModal()">Kembalikan ke Designer</button>
@@ -57,13 +57,14 @@
                 @if ($bisaBatal)<button type="button" class="tombol tombol-bahaya w-full" onclick="document.getElementById('batalkan').showModal()">Batalkan Pesanan</button>@endif
                 @if ($s === S::Cancelled)
                     @if ($o['alasanBatal'])<p class="text-sm">Alasan: {{ $o['alasanBatal'] }}</p>@endif
-                    @if ($o['refund'])<x-info nada="sukses" ikon="ps-check-circle">@rupiah($o['refund']['amount']) dikembalikan pada @tanggal($o['refund']['transferredAt']){{ $o['refund']['referenceNo'] ? ' · '.$o['refund']['referenceNo'] : '' }}.</x-info>
-                    @elseif ($o['danaKembali'])
-                        <x-info nada="peringatan" ikon="ps-alert-triangle">Transfer @rupiah($o['danaKembali']) ke {{ $o['customerName'] }}, lalu catat di sini. Minta nomor rekeningnya lewat Live Chat.</x-info>
-                        <form method="post" action="{{ $aksi('pengembalian') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-3"><div><label class="label" for="transferredAt">Tanggal transfer</label><input id="transferredAt" name="transferredAt" type="date" required max="{{ today()->toDateString() }}" value="{{ today()->toDateString() }}" class="isian"><x-galat nama="transferredAt" /></div><div><label class="label" for="referenceNo">Nomor referensi (opsional)</label><input id="referenceNo" name="referenceNo" maxlength="100" class="isian"></div><x-hasil-aksi /><button class="tombol tombol-utama w-full" :disabled="mengirim">Catat Pengembalian Dana</button></form>
-                    @endif
                 @endif
             </section>
+            @if (in_array($s, App\Models\Order::DIKERJAKAN))
+                @php($jadi = $o['estimatedCompletion'])
+                <section class="kartu"><h2 class="judul-3">Estimasi jadi</h2><p class="mt-1 text-sm text-abu">Tanggal pesanan siap diambil. Terlihat oleh customer.</p>
+                    @if ($jadi?->endOfDay()->isPast())<p class="mt-2 text-sm text-galat">Estimasi {{ $jadi->translatedFormat('j M Y') }} sudah lewat. Isi tanggal baru.</p>@endif
+                    <form method="post" action="{{ $aksi('estimasi-jadi') }}" x-data="formAksi" @submit.prevent="kirim" class="mt-3 space-y-3"><div><label class="label" for="estimatedCompletion">Tanggal jadi</label><input id="estimatedCompletion" name="estimatedCompletion" type="date" required min="{{ today()->toDateString() }}" value="{{ $jadi?->toDateString() }}" class="isian"><x-galat nama="estimatedCompletion" /></div><x-hasil-aksi /><button class="tombol tombol-garis w-full" :disabled="mengirim">Simpan Estimasi</button></form></section>
+            @endif
             @if ($o['quote'])<x-harga :quote="$o['quote']" />@endif
             <section class="kartu"><h2 class="judul-3">Live Chat</h2><p class="mt-1 text-sm text-abu">Buka percakapan {{ $o['customerName'] }} dengan pesanan ini terpilih.</p><a href="/admin/live-chat?customer={{ $o['customerId'] }}&pesanan={{ $o['orderId'] }}" class="tombol tombol-garis mt-3 w-full">Buka Live Chat<x-ps-message-circle /></a></section>
             <section class="kartu"><h2 class="judul-3 mb-4">Riwayat status</h2><x-timeline :riwayat="$o['history']" /></section>
@@ -77,17 +78,16 @@
     ])
     @foreach ($alasan as $id => [$untuk, $judul, $rute, $nilai, $bantu, $contoh, $tombol])
         @if ($s === $untuk)
-            <x-dialog :$id :$judul><form method="post" action="{{ $aksi($rute) }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="decision" value="{{ $nilai }}">@if ($versi)<input type="hidden" name="versionNumber" value="{{ $versi['versionNumber'] }}">@endif<div><label class="label" for="alasan-{{ $id }}">Alasan</label><textarea id="alasan-{{ $id }}" name="notes" required maxlength="1000" placeholder="{{ $contoh }}" class="isian min-h-30">{{ $id === 'unggah-ulang' ? $templat : '' }}</textarea><p class="kecil mt-1.5">{{ $bantu }}</p><x-galat nama="notes" /></div><x-hasil-aksi /><div class="flex justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">{{ $tombol }}</button></div></form></x-dialog>
+            <x-dialog :$id :$judul><form method="post" action="{{ $aksi($rute) }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="decision" value="{{ $nilai }}">@if ($versi)<input type="hidden" name="versionNumber" value="{{ $versi['versionNumber'] }}">@endif<div><label class="label" for="alasan-{{ $id }}">Alasan</label><textarea id="alasan-{{ $id }}" name="notes" required maxlength="1000" placeholder="{{ $contoh }}" class="isian min-h-30">{{ $id === 'unggah-ulang' ? $templat : '' }}</textarea><p class="kecil mt-1.5">{{ $bantu }}</p><x-galat nama="notes" /></div><x-hasil-aksi /><div class="flex flex-wrap justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">{{ $tombol }}</button></div></form></x-dialog>
         @endif
     @endforeach
     @if ($bisaBatal)
-        <x-dialog id="batalkan" judul="Batalkan pesanan {{ $o['orderCode'] }}?"><form method="post" action="{{ $aksi('batal') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="refund" value="{{ $o['danaKembali'] }}">
-            <p class="text-abu">Tindakan ini tidak bisa diurungkan. {{ $o['lewatTenggat'] ? 'Pesanan belum dibayar.' : ($o['danaKembali'] ? 'Dana yang harus kamu transfer kembali:' : 'Pesanan sudah Siap Produksi, jadi dana tidak dikembalikan.') }}</p>
-            @if ($o['danaKembali'])<p class="text-xl font-semibold tabular-nums">@rupiah($o['danaKembali'])</p>@endif
+        <x-dialog id="batalkan" judul="Batalkan pesanan {{ $o['orderCode'] }}?"><form method="post" action="{{ $aksi('batal') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4">
+            <p class="text-abu">Tindakan ini tidak bisa diurungkan. Pesanan belum dibayar.</p>
             <div><label class="label" for="reason">Alasan{{ $o['lewatTenggat'] ? ' (opsional)' : '' }}</label><textarea id="reason" name="reason" maxlength="1000" @required(! $o['lewatTenggat']) class="isian min-h-24"></textarea><p class="kecil mt-1.5">Dikirim ke customer</p><x-galat nama="reason" /></div>
-            <x-hasil-aksi /><div class="flex justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Kembali</button><button class="tombol tombol-bahaya" :disabled="mengirim">Ya, Batalkan</button></div></form></x-dialog>
+            <x-hasil-aksi /><div class="flex flex-wrap justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Kembali</button><button class="tombol tombol-bahaya" :disabled="mengirim">Ya, Batalkan</button></div></form></x-dialog>
     @endif
     @if ($tahap !== false && $tahap < 3)
-        <x-dialog id="produksi" :judul="['Mulai cetak pesanan ini?', 'Tandai Siap Diambil?', 'Barang sudah diserahkan?'][$tahap]"><form method="post" action="{{ $aksi('produksi') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="orderStatus" value="{{ $produksi[$tahap + 1]->value }}"><p class="text-abu">{{ $tahap === 2 ? "Cocokkan kode {$o['orderCode']} dengan yang ditunjukkan customer. Pesanan akan ditutup." : 'Customer akan menerima notifikasi.' }}</p><x-hasil-aksi /><div class="flex justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Ya, Tandai</button></div></form></x-dialog>
+        <x-dialog id="produksi" :judul="['Mulai cetak pesanan ini?', 'Tandai Siap Diambil?', 'Barang sudah diserahkan?'][$tahap]"><form method="post" action="{{ $aksi('produksi') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="orderStatus" value="{{ $produksi[$tahap + 1]->value }}"><p class="text-abu">{{ $tahap === 2 ? "Cocokkan kode {$o['orderCode']} dengan yang ditunjukkan customer. Pesanan akan ditutup." : 'Customer akan menerima notifikasi.' }}</p><x-hasil-aksi /><div class="flex flex-wrap justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Ya, Tandai</button></div></form></x-dialog>
     @endif
 </x-filament-panels::page>

@@ -1,5 +1,5 @@
-{{-- Satu percakapan Customer–Admin. $pesanan: pilihan kartu pesanan, $dipilih: kartu awal. --}}
-@props(['urlPesan', 'urlKirim', 'urlBaca', 'pesanan' => [], 'dipilih' => null, 'kosong' => 'Tanya apa saja soal produk atau pesananmu. Admin membalas di jam layanan 08.00–21.00 WIB.', 'urlOrder'])
+{{-- Satu percakapan. $pesanan: pilihan kartu pesanan, $dipilih: kartu awal, $tutup: alasan kotak balas ditutup. --}}
+@props(['urlPesan', 'urlKirim', 'urlBaca', 'pesanan' => [], 'dipilih' => null, 'kosong' => 'Tanya apa saja soal produk atau pesananmu. Admin membalas di jam layanan 08.00–21.00 WIB.', 'urlOrder', 'tutup' => null])
 @php($pilihan = collect($pesanan)->map(fn ($o) => ['orderId' => $o['orderId'], 'orderCode' => $o['orderCode'], 'judul' => $o['judul']])->values())
 <div x-data="chat({ urlPesan: @js($urlPesan), urlKirim: @js($urlKirim), urlBaca: @js($urlBaca), order: @js($pilihan->firstWhere('orderId', $dipilih['orderId'] ?? null)) })" {{ $attributes->class('flex min-h-0 flex-col') }}>
     <div x-ref="daftar" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" tabindex="0" role="log" aria-label="Riwayat pesan">
@@ -31,6 +31,7 @@
             </div>
         </template>
     </div>
+    @if ($tutup)<x-info nada="netral" ikon="ps-lock" class="m-3">{{ $tutup }}</x-info>@else
     <form @submit.prevent="tulis" class="border-t border-garis p-3 sm:px-6">
         @if ($pilihan->isNotEmpty())
             <label class="mb-2 flex items-center gap-2 text-xs text-abu"><span class="shrink-0">Lampirkan pesanan</span>
@@ -50,4 +51,5 @@
             <button class="tombol tombol-utama size-12 shrink-0 p-0" :disabled="!teks.trim()" aria-label="Kirim pesan"><x-ps-send /></button>
         </div>
     </form>
+    @endif
 </div>

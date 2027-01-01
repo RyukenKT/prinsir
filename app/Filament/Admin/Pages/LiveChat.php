@@ -25,6 +25,10 @@ class LiveChat extends Page
     #[Url]
     public string $pesanan = '';
 
+    /** Terisi: tab Designer. Nilainya orderId, atau "semua" untuk percakapan teratas. */
+    #[Url]
+    public string $tugas = '';
+
     public function getHeading(): string
     {
         return '';
@@ -37,10 +41,14 @@ class LiveChat extends Page
 
     protected function getViewData(): array
     {
+        $lencana = ['customer' => Bacaan::chatBelumDibaca(auth()->user()) - $baru = Bacaan::chatTugasBelumDibaca(auth()->user()), 'designer' => $baru];
+        if ($this->tugas) {
+            return ['lencana' => $lencana, 'daftarTugas' => Bacaan::percakapanTugas(auth()->user())];
+        }
         $daftar = Bacaan::percakapan(auth()->user());
         $aktif = User::where('role', 'customer')->find($this->customer ?: ($daftar->first()['customerId'] ?? null));
         $pesanan = Bacaan::query()->where('customerId', $aktif?->userId)->latest('updatedAt')->get()->map(Bacaan::bentuk(...));
 
-        return ['daftar' => $daftar, 'aktif' => $aktif, 'pesananCustomer' => $pesanan, 'dipilih' => $pesanan->firstWhere('orderId', $this->pesanan)];
+        return ['lencana' => $lencana, 'daftar' => $daftar, 'aktif' => $aktif, 'pesananCustomer' => $pesanan, 'dipilih' => $pesanan->firstWhere('orderId', $this->pesanan)];
     }
 }

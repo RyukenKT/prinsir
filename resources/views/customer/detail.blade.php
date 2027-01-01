@@ -2,12 +2,15 @@
     use App\Enums\OrderStatus as S;
     $s = $o['orderStatus']; $q = $o['quote']; $aksi = fn ($n) => route("pesanan.$n", $o['orderId']);
     $terbaru = collect($o['versions'])->last(); $tinjau = $s === S::WaitingCustomerReview && $terbaru; $khusus = ($q['kind'] ?? null) === 'custom';
+    // Penawaran khusus sudah punya tombol Tolak, yang juga membatalkan pesanan.
+    $bisaBatal = in_array($s, App\Models\Order::BISA_BATAL) && ! ($s === S::WaitingPriceConfirmation && $khusus);
     $tolakBayar = collect($o['payments'])->last()['verificationNotes'] ?? null;
 @endphp
 <x-layouts.customer :judul="$o['orderCode']" kanvas>
     <div class="mb-6">
         <div class="flex items-center gap-2"><a href="{{ route('pesanan.index') }}" class="-ml-3 grid size-11 place-items-center rounded-full text-biru hover:bg-tint" aria-label="Kembali ke Pesanan Saya"><x-ps-arrow-left class="size-5" /></a><h1 class="text-xl font-semibold">{{ $o['orderCode'] }}</h1></div>
         <x-status :status="$s" /><p class="kecil mt-1.5">{{ $o['judul'] }} · dipesan @waktu($o['createdAt']) WIB</p>
+        @if (in_array($s, App\Models\Order::DIKERJAKAN))<p class="mt-3 text-sm">Estimasi jadi: <span class="font-semibold">{{ $o['estimatedCompletion']?->translatedFormat('l, j F Y') ?? 'menunggu diisi Admin' }}</span></p>@endif
     </div>
     <div class="grid items-start gap-6 lg:grid-cols-[1fr_320px]">
         <div class="min-w-0 space-y-4">
@@ -19,15 +22,14 @@
                 @case(S::WaitingPayment)<x-info nada="aksi" ikon="ps-hand">Transfer @rupiah($o['totalPrice']) sebelum @waktu($q['paymentDueAt']) WIB</x-info>@break
                 @case(S::PaymentRejected)<x-info nada="peringatan" ikon="ps-alert-triangle"><strong class="font-semibold">Bukti belum bisa diterima.</strong> {{ $tolakBayar }} Unggah bukti baru di bawah.</x-info>@break
                 @case(S::PaymentVerification)<x-info ikon="ps-loader">Bukti transfer sudah masuk dan sedang diperiksa Admin.</x-info>@break
-                @case(S::Designing)<x-info ikon="ps-loader">{{ $o['designEta'] ? 'Desain sedang dikerjakan. Estimasi selesai '.$o['designEta']->translatedFormat('j M Y').'.' : 'Pembayaran valid. Estimasi selesai akan muncul setelah desainer mengisinya.' }}</x-info>@break
+                @case(S::Designing)<x-info ikon="ps-loader">{{ $o['designEta'] ? 'Desain sedang dikerjakan. Estimasi desain selesai '.$o['designEta']->translatedFormat('j M Y').'.' : 'Pembayaran valid. Estimasi desain selesai akan muncul setelah desainer mengisinya.' }}</x-info>@break
                 @case(S::AdminDesignReview)<x-info ikon="ps-loader">Desain sedang diperiksa Admin sebelum dikirim ke kamu.</x-info>@break
                 @case(S::WaitingCustomerReview)<x-info nada="aksi" ikon="ps-hand">Desain v{{ $terbaru['versionNumber'] }} siap ditinjau.</x-info>@break
                 @case(S::ReadyForProduction)<x-info nada="netral" ikon="ps-clock">Pesanan menunggu giliran cetak.</x-info>@break
                 @case(S::InProduction)<x-info ikon="ps-loader">Pesanan sedang dicetak.</x-info>@break
                 @case(S::ReadyForPickup)<x-info nada="sukses" ikon="ps-check-circle">Pesananmu siap diambil di toko. Buka {{ $toko['jam'] }} WIB.</x-info>@break
                 @case(S::Completed)<x-info nada="sukses" ikon="ps-check-circle">Pesanan sudah diambil. Terima kasih!</x-info>@break
-                @case(S::Cancelled)<x-info nada="galat" ikon="ps-x-circle">Pesanan ini dibatalkan.{{ $o['alasanBatal'] ? ' '.$o['alasanBatal'] : '' }}</x-info>
-                    @if ($o['refund'])<x-info nada="sukses" ikon="ps-check-circle">Dana @rupiah($o['refund']['amount']) sudah ditransfer pada @tanggal($o['refund']['transferredAt']).</x-info>@elseif ($o['danaKembali'])<x-info ikon="ps-clock">Dana @rupiah($o['danaKembali']) akan ditransfer Admin. Kirim nomor rekeningmu lewat Live Chat.</x-info>@endif@break
+                @case(S::Cancelled)<x-info nada="galat" ikon="ps-x-circle">Pesanan ini dibatalkan.{{ $o['alasanBatal'] ? ' '.$o['alasanBatal'] : '' }}</x-info>@break
             @endswitch
 
             @if ($s === S::ReadyForPickup)
@@ -91,23 +93,29 @@
 
         <div class="space-y-4">
             <section class="kartu"><h2 class="judul-3 mb-4">Status pesanan</h2><x-timeline :riwayat="$o['history']" /></section>
-            <section class="kartu"><h2 class="judul-3">Live Chat</h2><p class="mt-1 text-sm text-abu">Tanya Admin soal pesanan ini, termasuk bila ingin membatalkan. Pesanan otomatis terlampir pada pesanmu.</p><a href="{{ route('chat', ['order' => $o['orderId']]) }}" class="tombol tombol-garis mt-4 w-full">Buka Live Chat<x-ps-message-circle /></a></section>
+            <section class="kartu"><h2 class="judul-3">Live Chat</h2><p class="mt-1 text-sm text-abu">Tanya Admin soal pesanan ini. Pesanan otomatis terlampir pada pesanmu.</p><a href="{{ route('chat', ['order' => $o['orderId']]) }}" class="tombol tombol-garis mt-4 w-full">Buka Live Chat<x-ps-message-circle /></a></section>
+            @if ($bisaBatal)<button type="button" class="tombol tombol-bahaya w-full" onclick="document.getElementById('batalkan').showModal()">Batalkan Pesanan</button>@endif
         </div>
     </div>
 
     @if ($tinjau)
         <x-dialog id="setujui" judul="Setujui desain v{{ $terbaru['versionNumber'] }}?">
-            <form method="post" action="{{ $aksi('desain') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="reviewAction" value="approved"><input type="hidden" name="versionNumber" value="{{ $terbaru['versionNumber'] }}"><p class="text-sm text-abu">Desain dikunci untuk produksi dan tidak bisa direvisi lagi. Setelah Siap Produksi, tidak ada pengembalian dana.</p><x-hasil-aksi /><div class="flex justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Setujui Desain</button></div></form>
+            <form method="post" action="{{ $aksi('desain') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="reviewAction" value="approved"><input type="hidden" name="versionNumber" value="{{ $terbaru['versionNumber'] }}"><p class="text-sm text-abu">Desain dikunci untuk produksi dan tidak bisa direvisi lagi.</p><x-hasil-aksi /><div class="flex flex-wrap justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Setujui Desain</button></div></form>
         </x-dialog>
         @if ($o['sisaRevisi'] > 0)
             <x-dialog id="revisi" judul="Ajukan revisi v{{ $terbaru['versionNumber'] }}">
-                <form method="post" action="{{ $aksi('desain') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="reviewAction" value="revision"><input type="hidden" name="versionNumber" value="{{ $terbaru['versionNumber'] }}"><div><label class="label" for="comments">Catatan revisi</label><textarea id="comments" name="comments" required maxlength="1000" class="isian min-h-30" placeholder="Tulis bagian yang perlu diubah"></textarea><p class="kecil mt-1.5">Diteruskan apa adanya ke desainer. Sisa kuota setelah ini: {{ $o['sisaRevisi'] - 1 }}.</p><x-galat nama="comments" /></div><x-hasil-aksi /><div class="flex justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Kirim Revisi</button></div></form>
+                <form method="post" action="{{ $aksi('desain') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="reviewAction" value="revision"><input type="hidden" name="versionNumber" value="{{ $terbaru['versionNumber'] }}"><div><label class="label" for="comments">Catatan revisi</label><textarea id="comments" name="comments" required maxlength="1000" class="isian min-h-30" placeholder="Tulis bagian yang perlu diubah"></textarea><p class="kecil mt-1.5">Diteruskan apa adanya ke desainer. Sisa kuota setelah ini: {{ $o['sisaRevisi'] - 1 }}.</p><x-galat nama="comments" /></div><x-hasil-aksi /><div class="flex flex-wrap justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Kirim Revisi</button></div></form>
             </x-dialog>
         @endif
     @endif
+    @if ($bisaBatal)
+        <x-dialog id="batalkan" judul="Batalkan pesanan ini?">
+            <form method="post" action="{{ $aksi('batal') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><p class="text-sm text-abu">Pesanan {{ $o['orderCode'] }} akan dibatalkan dan tidak bisa diaktifkan lagi.</p>@if (in_array($s, App\Models\Order::BELUM_BAYAR))<x-info nada="peringatan" ikon="ps-alert-triangle">Sudah mentransfer? Jangan batalkan. Unggah buktinya atau hubungi Admin lewat Live Chat.</x-info>@endif<div><label class="label" for="reason">Alasan (opsional)</label><textarea id="reason" name="reason" maxlength="1000" class="isian min-h-24"></textarea><x-galat nama="reason" /></div><x-hasil-aksi /><div class="flex flex-wrap justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Kembali</button><button class="tombol tombol-bahaya" :disabled="mengirim">Ya, Batalkan</button></div></form>
+        </x-dialog>
+    @endif
     @if ($s === S::WaitingPriceConfirmation && $khusus)
         <x-dialog id="tolak" judul="Tolak penawaran?">
-            <form method="post" action="{{ $aksi('harga') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="decision" value="rejected"><p class="text-sm text-abu">Pesanan {{ $o['orderCode'] }} akan dibatalkan.</p><div><label class="label" for="decisionNote">Alasan (opsional)</label><textarea id="decisionNote" name="decisionNote" maxlength="500" class="isian min-h-24"></textarea></div><x-hasil-aksi /><div class="flex justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-bahaya" :disabled="mengirim">Tolak dan Batalkan</button></div></form>
+            <form method="post" action="{{ $aksi('harga') }}" x-data="formAksi" @submit.prevent="kirim" class="space-y-4"><input type="hidden" name="decision" value="rejected"><p class="text-sm text-abu">Pesanan {{ $o['orderCode'] }} akan dibatalkan.</p><div><label class="label" for="decisionNote">Alasan (opsional)</label><textarea id="decisionNote" name="decisionNote" maxlength="500" class="isian min-h-24"></textarea></div><x-hasil-aksi /><div class="flex flex-wrap justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-bahaya" :disabled="mengirim">Tolak dan Batalkan</button></div></form>
         </x-dialog>
     @endif
 </x-layouts.customer>

@@ -34,14 +34,20 @@ class ChatMessage extends Dasar
         return $this->hasMany(ChatRead::class, 'messageId');
     }
 
-    /** Satu-satunya penyaring baca: Customer thread-nya, Admin semua thread Customer, Designer pesan pesanan tugasnya (D3). */
+    /** Satu-satunya penyaring baca: Customer thread-nya, Admin semua thread, Designer pesan pesanan tugasnya (D3) dan chat internal tugasnya (D11). */
     public function scopeTerlihatOleh(Builder $q, User $u): void
     {
-        $q->whereHas('thread', fn ($t) => $u->role === 'customer' ? $t->where('customerId', $u->userId) : $t->whereNotNull('customerId'));
+        match ($u->role) {
+            'customer' => $q->whereRelation('thread', 'customerId', $u->userId),
+            'admin' => $q->where(fn ($q) => $q->whereHas('thread', fn ($t) => $t->whereNotNull('customerId'))->orWhere(fn ($q) => $q->internal($u))),
+            'designer' => $q->where(fn ($q) => $q->whereHas('order', fn ($o) => $o->tugas($u->userId))->orWhere(fn ($q) => $q->internal($u))),
+        };
+    }
 
-        if ($u->role === 'designer') {
-            $q->whereHas('order', fn ($o) => $o->tugas($u->userId));
-        }
+    /** Chat Admin–Designer pada penugasan yang berlaku. */
+    public function scopeInternal(Builder $q, User $u): void
+    {
+        $q->whereHas('thread.assignment', fn ($a) => $a->berlaku($u));
     }
 
     public function scopeBelumDibaca(Builder $q, User $u): void

@@ -19,7 +19,7 @@
                 <template x-for="(daftar, grup) in opsi" :key="grup"><fieldset><legend class="label flex w-full justify-between"><span x-text="grup"></span><span class="kecil">Tambahan harga (Rp)</span></legend>
                     <template x-for="(o, i) in daftar" :key="i"><div class="mb-2 flex gap-2"><input class="isian" required maxlength="150" :name="`options[${grup}][${i}][label]`" x-model="o.label" :aria-label="`Opsi ${grup} ${i + 1}`"><input class="isian w-32!" type="number" min="0" required :name="`options[${grup}][${i}][extraPrice]`" x-model="o.extraPrice" :aria-label="`Tambahan harga ${o.label}`"><button type="button" class="tombol tombol-teks" @click="daftar.splice(i, 1)" :aria-label="`Hapus opsi ${o.label}`"><x-ps-x /></button></div></template>
                     <button type="button" class="tombol tombol-teks" @click="daftar.push({ label: '', extraPrice: 0 })">Tambah Opsi<x-ps-plus /></button></fieldset></template>
-                <x-hasil-aksi /><div class="flex justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Simpan</button></div>
+                <x-hasil-aksi /><div class="flex flex-wrap justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Simpan</button></div>
             </form>
         </x-dialog>
     @endforeach

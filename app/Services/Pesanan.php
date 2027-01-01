@@ -16,7 +16,6 @@ use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Models\PriceQuote;
 use App\Models\Product;
-use App\Models\Refund;
 use App\Models\User;
 use App\Support\Bacaan;
 use App\Support\TandaAir;
@@ -184,33 +183,19 @@ class Pesanan
         });
     }
 
-    /**
-     * Belum dibayar: hanya setelah tenggat (BYR-04). Sudah dibayar: atas permintaan Customer, paling lambat Siap Produksi (D9).
-     * $dana adalah jumlah pengembalian yang dilihat Admin saat menekan tombol.
-     */
-    public function batalkan(string $id, User $admin, ?string $alasan, int $dana): void
+    /** Hanya sebelum dibayar (D9), oleh Customer pemilik atau Admin. Admin wajib memberi alasan, kecuali batas bayar sudah lewat. */
+    public function batalkan(string $id, User $pelaku, ?string $alasan): void
     {
-        $this->aksi($id, [...Order::BELUM_BAYAR, ...Order::BISA_KEMBALI, S::ReadyForProduction], function (Order $o) use ($admin, $alasan, $dana) {
-            if (in_array($o->orderStatus, Order::BELUM_BAYAR, true)) {
-                abort_unless($o->quotes->last()->paymentDueAt->isPast(), 409, 'Batas pembayaran belum lewat.');
+        $this->aksi($id, Order::BISA_BATAL, function (Order $o) use ($pelaku, $alasan) {
+            if ($pelaku->role === 'customer') {
+                $alasan ??= 'Dibatalkan oleh customer.';
+                $this->kabariAdmin($o, 'Pesanan dibatalkan', $alasan);
+            } elseif (in_array($o->orderStatus, Order::BELUM_BAYAR, true) && $o->quotes->last()->paymentDueAt->isPast()) {
                 $alasan ??= 'Pembayaran tidak masuk dalam 24 jam.';
             }
             throw_if(blank($alasan), ValidationException::withMessages(['reason' => 'Alasan wajib diisi.']));
-            abort_if($o->danaKembali() !== $dana, 409, 'Jumlah pengembalian dana berubah. Muat ulang halaman.');
-            $this->catatBatal($o, $admin, $alasan);
-            $o->assignment && $this->kabari($o->assignment->designerId, $o, 'Pesanan dibatalkan', 'Hentikan pengerjaan desain ini.');
-        });
-    }
-
-    /** Transfer dilakukan Admin di luar web. Jumlahnya dihitung server dan hanya bisa dicatat sekali. */
-    public function catatPengembalian(string $id, User $admin, CarbonInterface $tanggal, ?string $referensi): void
-    {
-        $this->aksi($id, [S::Cancelled], function (Order $o) use ($admin, $tanggal, $referensi) {
-            $dana = $o->danaKembali();
-            abort_if($dana < 1 || $o->refund, 409, 'Tidak ada dana yang perlu dikembalikan.');
-            Refund::create(['orderId' => $o->orderId, 'amount' => $dana, 'processedBy' => $admin->userId, 'transferredAt' => $tanggal, 'referenceNo' => $referensi]);
-            $this->kabari($o->customerId, $o, 'Dana dikembalikan', 'Rp '.number_format($dana, 0, ',', '.').' sudah ditransfer ke rekeningmu.');
-        });
+            $this->catatBatal($o, $pelaku, $alasan);
+        }, $pelaku);
     }
 
     /** Menugaskan, atau mengalihkan tugas ke Designer lain. Designer lama langsung kehilangan akses. */
@@ -287,6 +272,18 @@ class Pesanan
                 $this->kabari($o->assignment->designerId, $o, 'Desain disetujui', "Customer menyetujui v$versi.");
             }
         }, $customer);
+    }
+
+    /** Estimasi seluruh pesanan jadi, untuk desain sendiri maupun jasa desain. Estimasi desain tetap diisi Designer. */
+    public function isiEstimasiJadi(string $id, User $admin, CarbonInterface $tanggal): void
+    {
+        $this->aksi($id, Order::DIKERJAKAN, function (Order $o) use ($tanggal) {
+            if ($o->estimatedCompletion?->isSameDay($tanggal)) {
+                return;
+            }
+            $o->update(['estimatedCompletion' => $tanggal]);
+            $this->kabari($o->customerId, $o, 'Estimasi jadi', 'Pesanan diperkirakan jadi '.$tanggal->translatedFormat('j M Y').'.');
+        }, $admin);
     }
 
     public function majukanProduksi(string $id, User $admin, S $ke): void

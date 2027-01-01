@@ -12,6 +12,6 @@
             <div><label class="label" for="email-{{ $id }}">Email</label><input id="email-{{ $id }}" name="email" type="email" required maxlength="100" value="{{ $u?->email }}" class="isian"><x-galat nama="email" /></div>
             @unless ($u)<div><label class="label" for="password-baru">Password awal</label><input id="password-baru" name="password" type="password" required minlength="8" autocomplete="new-password" class="isian"><x-galat nama="password" /></div>@endunless
             <label class="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" name="isActive" value="1" @checked($u?->isActive ?? true) class="size-5 accent-biru">Akun aktif</label><x-galat nama="isActive" />
-            <x-hasil-aksi /><div class="flex justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Simpan</button></div></form></x-dialog>
+            <x-hasil-aksi /><div class="flex flex-wrap justify-end gap-2"><button type="button" class="tombol tombol-garis" onclick="this.closest('dialog').close()">Batal</button><button class="tombol tombol-utama" :disabled="mengirim">Simpan</button></div></form></x-dialog>
     @endforeach
 </x-filament-panels::page>

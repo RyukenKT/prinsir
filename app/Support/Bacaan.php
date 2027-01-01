@@ -6,6 +6,7 @@ use App\Enums\OrderStatus as S;
 use App\Models\ChatMessage;
 use App\Models\ChatThread;
 use App\Models\DesignDeliverable;
+use App\Models\DesignerAssignment;
 use App\Models\Notification;
 use App\Models\Order;
 use App\Models\Product;
@@ -21,7 +22,7 @@ class Bacaan
 {
     const KUOTA = 3;
 
-    const RELASI = ['customer', 'item.product', 'brief', 'files', 'quotes', 'payments', 'assignment.designer', 'assignments', 'cancellation', 'refund', 'deliverables.adminReview', 'deliverables.customerReview', 'history.pelaku'];
+    const RELASI = ['customer', 'item.product', 'brief', 'files', 'quotes', 'payments', 'assignment.designer', 'cancellation', 'deliverables.adminReview', 'deliverables.customerReview', 'history.pelaku'];
 
     /** Ukuran kertas baku untuk kartu katalog. */
     const DIMENSI = ['A4' => '21 × 29,7 cm', 'F4' => '21,5 × 33 cm', 'A3' => '29,7 × 42 cm', 'A3+' => '32 × 48 cm'];
@@ -37,11 +38,8 @@ class Bacaan
         return (json_decode((string) DB::table('store_settings')->where('settingKey', 'toko')->value('settingValue'), true) ?? []) + [
             'nama' => 'PrintSir', 'jam' => '08.00 – 21.00', 'rekening' => ['bank' => 'Rekening belum diatur', 'nomor' => '-', 'nama' => '-'], 'templatPesan' => '',
             'kebijakan' => [
-                'Batal sebelum pengerjaan dimulai: dana kembali 100%.',
-                'Batal setelah desain mulai dikerjakan: dana kembali 70%, 30% untuk biaya desain.',
-                'Desain sendiri: batal setelah pembayaran disahkan dan sebelum dicetak, dana kembali 70%.',
-                'Jasa desain: setelah pesanan Siap Produksi, tidak ada pengembalian dana.',
-                'Setelah mulai dicetak, pesanan tidak bisa dibatalkan.',
+                'Pesanan bisa dibatalkan di halaman detail pesanan selama belum dibayar.',
+                'Setelah dibayar, pesanan tidak bisa dibatalkan dan dana tidak dikembalikan.',
                 'Jasa desain mencakup 3 kali revisi. Setelah kuota habis, desain hanya bisa disetujui.',
             ],
         ];
@@ -95,11 +93,11 @@ class Bacaan
             'totalPrice' => $o->totalPrice, 'createdAt' => $o->createdAt, 'updatedAt' => $o->updatedAt,
             'quote' => $q?->only(['kind', 'printCost', 'designCost', 'optionCost', 'total', 'notes', 'paymentDueAt']),
             'lewatTenggat' => in_array($o->orderStatus, Order::BELUM_BAYAR) && $q->paymentDueAt->isPast(),
-            'danaKembali' => $o->danaKembali(), 'alasanBatal' => $o->cancellation?->reason, 'refund' => $o->refund?->only(['amount', 'transferredAt', 'referenceNo']),
+            'alasanBatal' => $o->cancellation?->reason,
             'brief' => $o->brief ? ['description' => $o->brief->description, 'ukuran' => $o->brief->notes, 'references' => $o->brief->referenceURL ? [['url' => self::tautan('referensi', $o->brief->briefId), 'gambar' => self::gambar($o->brief->referenceURL)]] : []] : null,
             'file' => $file ? ['fileName' => $file->fileName, 'ukuran' => self::ukuran($file->fileURL), 'validationNotes' => $o->files->whereNotNull('validationNotes')->last()?->validationNotes, 'url' => self::tautan('desain', $file->fileId)] : null,
             'payments' => $o->payments->values()->map(fn ($p, $i) => ['fileName' => 'Bukti '.($i + 1).'.'.pathinfo($p->proofURL, PATHINFO_EXTENSION), 'url' => self::tautan('bukti', $p->paymentId), 'gambar' => self::gambar($p->proofURL)] + $p->only(['amount', 'paymentStatus', 'verificationNotes', 'proofUploadedAt']))->all(),
-            'designerId' => $o->assignment?->designerId, 'designerName' => $o->assignment?->designer->name, 'instructions' => $o->assignment?->instructions, 'designEta' => $o->designEta,
+            'designerId' => $o->assignment?->designerId, 'designerName' => $o->assignment?->designer->name, 'instructions' => $o->assignment?->instructions, 'designEta' => $o->designEta, 'estimatedCompletion' => $o->estimatedCompletion,
             'versions' => $o->deliverables->map(fn ($d) => self::versi($d))->all(),
             'history' => $o->history->map(fn ($h) => ['status' => S::from($h->newStatus), 'changedAt' => $h->changedAt, 'aktor' => $h->pelaku ? ucfirst($h->pelaku->role) : 'Sistem', 'notes' => $h->notes])->all(),
             'revisiTerpakai' => $o->revisionQuota - $o->sisaRevisi(), 'sisaRevisi' => $o->sisaRevisi(),
@@ -138,16 +136,16 @@ class Bacaan
 
     public static function untukDesigner(Order $o): array
     {
-        return array_diff_key(self::bentuk($o), array_flip(['payments', 'quote', 'totalPrice', 'customerId', 'customerName', 'file', 'history', 'lewatTenggat', 'needsCustomQuote', 'danaKembali', 'alasanBatal', 'refund']));
+        return array_diff_key(self::bentuk($o), array_flip(['payments', 'quote', 'totalPrice', 'customerId', 'customerName', 'file', 'history', 'lewatTenggat', 'needsCustomQuote', 'alasanBatal']));
     }
 
-    /** Bentuk satu pesan sesuai docs/kontrak-integrasi.md. Staf tampil sebagai "Admin" tanpa nama. */
+    /** Bentuk satu pesan sesuai docs/kontrak-integrasi.md. Admin tampil tanpa nama. */
     public static function pesan(ChatMessage $m, User $pembaca): array
     {
         return [
             'messageId' => $m->messageId, 'dariSaya' => $m->senderId === $pembaca->userId,
             'pengirim' => match (true) {
-                $m->sender->role !== 'customer' => 'Admin', $pembaca->role === 'designer' => 'Customer', default => $m->sender->name
+                $m->sender->role === 'admin' => 'Admin', $pembaca->role === 'designer' => 'Customer', default => $m->sender->name
             },
             'message' => $m->message,
             'order' => $m->order ? ['orderId' => $m->orderId, 'orderCode' => $m->order->orderCode, 'judul' => $m->order->item->product->name] : null,
@@ -176,6 +174,24 @@ class Bacaan
             ->withMax('messages as terakhirPada', 'sentAt')->orderByDesc('terakhirPada')->limit(200)->get()
             ->map(fn ($t) => ['customerId' => $t->customerId, 'nama' => $t->customer->name, 'inisial' => $t->customer->inisial(), 'belumDibaca' => $t->belumDibaca,
                 'terakhir' => ['message' => $t->messages[0]->message, 'dariSaya' => $t->messages[0]->senderId === $admin->userId]]);
+    }
+
+    public static function chatTugasBelumDibaca(User $u): int
+    {
+        return ChatMessage::internal($u)->belumDibaca($u)->count();
+    }
+
+    /** Chat Admin–Designer: tugas yang masih terbuka atau sudah punya pesan, percakapan terbaru di atas. */
+    public static function percakapanTugas(User $u): Collection
+    {
+        return DesignerAssignment::berlaku($u)
+            ->where(fn ($q) => $q->has('messages')->orWhere(fn ($q) => $q->where('assignmentStatus', '<>', 'completed')->whereRelation('order', 'orderStatus', '<>', S::Cancelled)))
+            ->with(['designer', 'order.item.product', 'messages' => fn ($q) => $q->latest('sentAt')->latest('messageId')->limit(1)])
+            ->withCount(['messages as belumDibaca' => fn ($q) => $q->belumDibaca($u)])
+            ->withMax('messages as terakhirPada', 'sentAt')->orderByDesc('terakhirPada')->latest('assignedAt')->limit(200)->get()
+            ->map(fn ($a) => ['orderId' => $a->orderId, 'orderCode' => $a->order->orderCode, 'judul' => $a->order->item->product->name, 'designer' => $a->designer->name,
+                'terbuka' => $a->terbuka(), 'belumDibaca' => $a->belumDibaca,
+                'terakhir' => ($m = $a->messages->first()) ? ($m->senderId === $u->userId ? 'Anda: ' : '').$m->message : null]);
     }
 
     public static function notifikasi(User $u): Collection

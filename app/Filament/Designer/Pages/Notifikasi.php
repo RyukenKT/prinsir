@@ -13,7 +13,7 @@ class Notifikasi extends Page
 
     protected static string|\BackedEnum|null $navigationIcon = 'ps-bell';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     protected string $view = 'filament.notifikasi';
 

@@ -108,18 +108,10 @@ class PesananController extends Controller
 
     public function batal(Request $r, string $order): JsonResponse
     {
-        $d = $r->validate(['reason' => 'nullable|string|max:1000', 'refund' => 'required|integer|min:0']);
-        $this->layanan->batalkan($order, $r->user(), $d['reason'] ?? null, $d['refund']);
+        $d = $r->validate(['reason' => 'nullable|string|max:1000']);
+        $this->layanan->batalkan($order, $r->user(), $d['reason'] ?? null);
 
-        return $this->ke("/admin/pesanan/$order");
-    }
-
-    public function pengembalian(Request $r, string $order): JsonResponse
-    {
-        $d = $r->validate(['transferredAt' => 'required|date_format:Y-m-d|before_or_equal:today', 'referenceNo' => 'nullable|string|max:100']);
-        $this->layanan->catatPengembalian($order, $r->user(), CarbonImmutable::parse($d['transferredAt']), $d['referenceNo'] ?? null);
-
-        return $this->ke("/admin/pesanan/$order");
+        return $this->ke($r->user()->role === 'admin' ? "/admin/pesanan/$order" : route('pesanan.detail', $order));
     }
 
     public function penugasan(Request $r, string $order): JsonResponse
@@ -147,6 +139,14 @@ class PesananController extends Controller
     }
 
     // Designer
+
+    public function estimasiJadi(Request $r, string $order): JsonResponse
+    {
+        $d = $r->validate(['estimatedCompletion' => 'required|date_format:Y-m-d|after_or_equal:today']);
+        $this->layanan->isiEstimasiJadi($order, $r->user(), CarbonImmutable::parse($d['estimatedCompletion']));
+
+        return $this->ke("/admin/pesanan/$order");
+    }
 
     public function estimasi(Request $r, string $order): JsonResponse
     {
